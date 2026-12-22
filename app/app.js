@@ -128,7 +128,7 @@ const V = {
     const by = {}; for (const s of l.sets || []) (by[s.ex] ??= []).push(s);
     return `${back('')}<h1>${esc(l.name || l.kind)}</h1><p class="mute">${cap(fmt(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${l.feel ? ', voelde ' + l.feel.toLowerCase() : ''}${l.km ? `, ${nl(l.km)} km` : ''}</p>
     ${Object.entries(by).map(([k, s]) => ex(k) ? `<div class="line"><span>${esc(ex(k).n)}</span><span class="mute">${setsText(ex(k), s)}</span></div>` : '').join('')}
-    ${(l.songs || []).map(x => `<div class="line"><span>${esc(x.n)}</span><span class="mute">${RATE[x.r]}</span></div>`).join('')}
+    ${(l.songs || []).map(x => `<div class="line"><span>${esc(x.n)}</span><span class="mute">${[x.min && uur(x.min), RATE[x.r]].filter(Boolean).join(', ')}</span></div>`).join('')}
     <h2>Tijd in minuten</h2><div class="two">${stepper('log.' + id + '.min', l.min, 5, 'Minuten')}</div><h2>Notitie</h2><textarea rows="3" aria-label="Notitie" data-i="log.${id}.note">${esc(l.note)}</textarea>${btn('delLog|' + id, 'Verwijderen', 'link red')}`;
   },
   trekzak() {
@@ -140,7 +140,7 @@ const V = {
   },
   oefen() {
     const t = S.tz; if (!t) return V.trekzak(); if (t.min) return V.gespeeld();
-    return `${back('')}<h1>Aan het oefenen</h1><p class="huge">${clock(t.start)}</p><p class="mute">Speel wat je wilt. Aantikken hoe het ging kan nu of straks.</p>${rateList()}${cta('Stop', 'stopPlay')}`;
+    return `${back('')}<h1>Aan het oefenen</h1><p class="huge">${clock(t.start)}</p><p class="mute">Tik een nummer aan als je eraan begint, dan telt de tijd mee.</p>${rateList()}${cta('Stop', 'stopPlay')}`;
   },
   gespeeld() {
     const t = S.tz; if (!t) return V.trekzak(); if (!t.min) return V.oefen();
@@ -148,9 +148,9 @@ const V = {
     <p class="mute">Tik aan wat je speelde. Leeg laten mag ook.</p>${rateList()}${btn('dropPlay', 'Sessie weggooien', 'link red')}${cta('Opslaan', 'savePlay')}`;
   },
   nummer(id) {
-    const s = S.songs.find(x => x.id === id); if (!s) return V.trekzak();
-    return `${back('trekzak')}<h1>${esc(s.n)}</h1><p class="mute">${s.on ? cap(R.why(s, today())) + (s.last ? `. Voorstel: ${over(R.diff(s.due, today()))}` : '') : 'Voor later'}</p>${video(s)}
-    <h2>Mijn niveau</h2>${Object.entries(R.LEVELS).map(([k, [n, d]]) => btn(`lv|${id}|${k}`, `<span><b>${k}. ${n}</b><br><span class="mute small">${d}</span></span><span class="ok ${+k === s.lv ? 'on' : ''}">✓</span>`, 'line', `aria-pressed="${+k === s.lv}"`)).join('')}
+    const s = S.songs.find(x => x.id === id); if (!s) return V.trekzak(); const tm = R.songTime(S.log, id);
+    return `${back('trekzak')}<h1>${esc(s.n)}</h1><p class="mute">${s.on ? cap(R.why(s, today())) + (s.last ? `. Voorstel: ${over(R.diff(s.due, today()))}` : '') : 'Voor later'}</p>${tm.min ? `<p>Samen <b>${uur(tm.min)}</b> geoefend.</p>` : ''}${video(s)}
+    <h2>Mijn niveau</h2>${Object.entries(R.LEVELS).map(([k, [n, d]]) => btn(`lv|${id}|${k}`, `<span><b>${k}. ${n}</b><br><span class="mute small">${d}${tm.by[k] ? `<br>${uur(tm.by[k])} geoefend op dit niveau` : ''}</span></span><span class="ok ${+k === s.lv ? 'on' : ''}">✓</span>`, 'line', `aria-pressed="${+k === s.lv}"`)).join('')}
     <h2>Waar let je op?</h2><input class="t" maxlength="120" aria-label="Aandachtspunt" data-i="song.${id}.note" value="${esc(s.note)}" placeholder="Bijvoorbeeld regel 3 hapert"><p class="mute small">Dit zie je terug als je gaat oefenen.</p>
     ${btn('songOn|' + id, s.on ? 'Bewaren voor later' : 'Nu gaan leren')}${btn('delSong|' + id, 'Nummer verwijderen', 'link red')}`;
   },
@@ -164,6 +164,7 @@ const V = {
     <h2>Sets deze week</h2>${R.FOCUS.Alles.map(k => { const n = w.sets[k] || 0, g = R.GROUPS[k]; return `<div class="g"><span>${g[0]}</span><div><i style="width:${Math.min(100, n / g[1] * 100)}%"></i></div><span>${n}/${g[1]}</span></div>`; }).join('')}
     <h2>Per week</h2><table><tr><th>Vanaf</th><th>Sport</th><th>Sets</th><th>Trekzak</th></tr>${wk.map(([m, x]) => `<tr><td>${dag(m)}</td><td>${x.visits}×, ${uur(x.min)}</td><td>${x.total}</td><td>${x.tzDays} ${x.tzDays === 1 ? 'dag' : 'dagen'}</td></tr>`).join('')}</table>
     ${S.songs.length ? `<h2>Trekzak</h2>${S.songs.filter(s => s.on).map(songLine).join('')}` : ''}
+    ${(() => { const L = S.songs.map(s => [s, R.songTime(S.log, s.id, R.addDays(d, -27)).min]).filter(x => x[1]).sort((a, b) => b[1] - a[1]); return L.length ? `<h2>Oefentijd, laatste 4 weken</h2>${L.map(([s, m]) => `<div class="g"><span>${esc(s.n)}</span><div><i style="width:${m / L[0][1] * 100}%"></i></div><span>${uur(m)}</span></div>`).join('')}` : ''; })()}
     <h2>Kopie</h2>${btn('go|kopie', `<span>Automatische kopie</span><span class="mute small">${esc(kopieText(Y.status))}</span>`, 'line')}<p class="mute small">Je kunt ook zelf een bestand bewaren.</p>${btn('export', 'Back-up bewaren')}<label class="link" style="cursor:pointer">Back-up terugzetten<input type="file" accept=".json,application/json" id="imp" style="position:absolute;opacity:0;width:1px"></label>${nav('voortgang')}`;
   },
   kopie() {
@@ -185,10 +186,16 @@ const setsText = (e, s) => !e.inc ? s.map(x => x.r).join(', ') : new Set(s.map(x
 const sub = l => l.sets ? `, ${l.sets.length} sets` : l.km ? `, ${nl(l.km)} km` : l.commute ? ', woon-werk' : l.songs?.length ? `, ${l.songs.length} ${l.songs.length === 1 ? 'nummer' : 'nummers'}` : '';
 const songLine = s => btn('go|nummer/' + s.id, `<span>${esc(s.n)}${s.on ? `<br><span class="mute small">${cap(R.why(s, today()))}</span>` : ''}</span><span class="mute small">${s.on ? R.LEVELS[s.lv][0] : ''}</span>`, 'line');
 const RATE = ['Lastig', 'Ging wel', 'Goed'];
-const rateRow = s => `<div class="song">${btn('go|nummer/' + s.id, `<span><b>${esc(s.n)}</b>${s.note ? `<br><span class="small">${esc(s.note)}</span>` : ''}</span><span class="mute small">${R.LEVELS[s.lv][0]}</span>`, 'row')}<div class="chips three">${RATE.map((t, i) => btn(`mark|${s.id}|${i}`, t, '', `aria-pressed="${S.tz.r[s.id] === i}" aria-label="${esc(s.n)}: ${t}"`)).join('')}</div></div>`;
+const played = () => { const t = S.tz, m = { ...t.ms }; if (t.cur) m[t.cur.s] = (m[t.cur.s] || 0) + Date.now() - t.cur.t; return m; };
+const flush = () => { S.tz.ms = played(); delete S.tz.cur; };
+function rateRow(s) {
+  const t = S.tz, on = t.cur?.s === s.id, ms = t.ms?.[s.id] || 0, name = `<span><b>${esc(s.n)}</b>${s.note ? `<br><span class="small">${esc(s.note)}</span>` : ''}</span>`;
+  const time = on ? clock(t.cur.t - ms) : ms >= 2e4 ? `<span class="mute small">${uur(Math.max(1, t.min ? R.splitMin(t.ms, t.min)[s.id] : Math.round(ms / 6e4)))}</span>` : '';
+  return `<div class="song ${on ? 'now' : ''}"><div class="row">${t.min ? `<div class="pick row">${name}${time}</div>` : btn('playSong|' + s.id, `<span class="tri" aria-hidden="true">${on ? '❚❚' : '▶'}</span>${name}${time}`, 'pick row', `aria-pressed="${on}"`)}${btn('go|nummer/' + s.id, R.LEVELS[s.lv][0] + ' ›', 'mute small')}</div><div class="chips three">${RATE.map((x, i) => btn(`mark|${s.id}|${i}`, x, '', `aria-pressed="${t.r[s.id] === i}" aria-label="${esc(s.n)}: ${x}"`)).join('')}</div></div>`;
+}
 function rateList() {
   const tip = R.suggest(S.songs, S.tz.date), rest = S.songs.filter(s => s.on && !tip.includes(s)), later = S.songs.filter(s => !s.on);
-  return `${tip.length ? `<h2>Voorstel</h2>${tip.map(rateRow).join('')}` : ''}${rest.length ? `<h2>${tip.length ? 'Andere nummers' : 'Mijn nummers'}</h2>${rest.map(rateRow).join('')}` : ''}${later.length ? `<details data-d="later" ${opened.later || later.some(s => s.id in S.tz.r) ? 'open' : ''}><summary>Voor later</summary>${later.map(rateRow).join('')}</details>` : ''}`;
+  return `${tip.length ? `<h2>Voorstel</h2>${tip.map(rateRow).join('')}` : ''}${rest.length ? `<h2>${tip.length ? 'Andere nummers' : 'Mijn nummers'}</h2>${rest.map(rateRow).join('')}` : ''}${later.length ? `<details data-d="later" ${opened.later || later.some(s => s.id in S.tz.r || S.tz.ms?.[s.id] || S.tz.cur?.s === s.id) ? 'open' : ''}><summary>Voor later</summary>${later.map(rateRow).join('')}</details>` : ''}`;
 }
 const video = s => /^https:\/\//.test(s.url || '') ? `<p><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Video bekijken</a></p>` : '';
 const commute = () => S.log.find(l => l.commute && l.date === today());
@@ -244,14 +251,15 @@ const A = {
   },
   play() { S.tz = { date: today(), start: Date.now(), r: {} }; go('oefen'); },
   playLate() { S.tz = { date: today(), start: Date.now(), r: {}, min: 15, late: true }; go('gespeeld'); },
-  stopPlay() { S.tz.min = since(S.tz.start); go('gespeeld'); },
+  playSong(id) { const c = S.tz.cur?.s; flush(); if (c !== id) S.tz.cur = { s: id, t: Date.now() }; redraw(); },
+  stopPlay() { flush(); S.tz.min = since(S.tz.start); go('gespeeld'); },
   resume() { S.tz.start = Date.now() - S.tz.min * 6e4; delete S.tz.min; go('oefen'); },
   dropPlay() { if (confirm('Deze sessie weggooien?')) { S.tz = null; go('trekzak'); } },
   mark(id, i) { const r = S.tz.r; if (r[id] === +i) delete r[id]; else r[id] = +i; redraw(); },
   savePlay() {
-    const t = S.tz; if (!t.min) return toast('Vul de tijd in'); const played = S.songs.filter(s => s.id in t.r);
-    add({ date: t.date, kind: 'Trekzak', min: t.min, songs: played.map(s => ({ s: s.id, n: s.n, r: t.r[s.id] })) });
-    S.songs = S.songs.map(s => s.id in t.r ? R.rateSong(s, t.r[s.id], t.date) : s); S.tz = null; toast('Opgeslagen'); go('');
+    const t = S.tz; if (!t.min) return toast('Vul de tijd in'); const ms = t.ms || {}, min = R.splitMin(ms, t.min), did = S.songs.filter(s => s.id in t.r || ms[s.id] >= 2e4);
+    add({ date: t.date, kind: 'Trekzak', min: t.min, songs: did.map(s => ({ s: s.id, n: s.n, lv: s.lv, r: t.r[s.id], min: min[s.id] || 0 })) });
+    S.songs = S.songs.map(s => s.id in t.r ? R.rateSong(s, t.r[s.id], t.date) : did.includes(s) ? { ...s, last: t.date } : s); S.tz = null; toast('Opgeslagen'); go('');
   },
   lv(id, n) { S.songs = S.songs.map(s => s.id === id ? R.setLevel(s, +n, today()) : s); redraw(); },
   songOn(id) { const s = S.songs.find(s => s.id === id); s.on = !s.on; redraw(); },

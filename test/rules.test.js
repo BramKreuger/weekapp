@@ -57,3 +57,9 @@ test('lesmail lezen', () => {
   assert.deepEqual(R.findSongs("Carré de l'Est", []).map(x => x.n), ["Carré de l'Est"]);
 });
 test('back-up controleren', () => { assert.ok(R.valid(JSON.parse(JSON.stringify(st())))); assert.ok(!R.valid({ v: 1 })); assert.ok(!R.valid(null)); });
+
+test('tijd per nummer past altijd in de sessie', () => {
+  assert.deepEqual(R.splitMin({ a: 10 * 6e4, b: 5 * 6e4 }, 20), { a: 10, b: 5 }); assert.deepEqual(R.splitMin({ a: 90 * 6e4, b: 30 * 6e4 }, 20), { a: 15, b: 5 });
+  const r = R.splitMin({ a: 9e4, b: 9e4, c: 9e4, d: 9e4 }, 6); assert.equal(Object.values(r).reduce((x, y) => x + y), 6); assert.deepEqual(R.splitMin({}, 5), {});
+});
+test('totale tijd per nummer en per niveau', () => { const log = [{ date: '2027-01-01', songs: [{ s: 'a', lv: 1, min: 10 }, { s: 'b', lv: 3, min: 4 }] }, { date: D, songs: [{ s: 'a', lv: 2, min: 5 }, { s: 'a', r: 2 }] }, { date: D }]; assert.deepEqual(R.songTime(log, 'a'), { min: 15, by: { 1: 10, 2: 5 } }); assert.equal(R.songTime(log, 'a', D).min, 5); });

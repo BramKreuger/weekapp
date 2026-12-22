@@ -164,6 +164,17 @@ export function why(s, day) {
   const n = s.last ? diff(day, s.last) : null;
   return n === null ? (s.lv <= 2 ? 'aan het leren' : 'bijhouden') : n === 0 ? 'vandaag gespeeld' : n === 1 ? 'gisteren gespeeld' : `${n} dagen geleden`;
 }
+// Tijd per nummer (ms) naar hele minuten. Samen nooit meer dan de sessie, ook als je die achteraf inkort.
+export function splitMin(ms, total) {
+  const sum = Object.values(ms).reduce((x, y) => x + y, 0) / 6e4, f = sum > total ? total / sum : 1, out = {}; let c = 0;
+  for (const [id, v] of Object.entries(ms)) { const n = c + v / 6e4 * f; out[id] = Math.round(n) - Math.round(c); c = n; }
+  return out;
+}
+export function songTime(log, id, from = '') {
+  const by = {}; let min = 0;
+  for (const l of log) if (l.date >= from) for (const x of l.songs || []) if (x.s === id && x.min) { min += x.min; by[x.lv] = (by[x.lv] || 0) + x.min; }
+  return { min, by };
+}
 // Eerdere versies deelden een nummer op in kaarten per hand. Zet die om naar een nummer met een niveau.
 export function migrate(state) {
   if (!state.songs.some(s => s.cards)) return state;
