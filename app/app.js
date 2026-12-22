@@ -1,4 +1,5 @@
 import * as R from './rules.js';
+import { createSync } from './sync.js';
 const $ = document.getElementById('app'), KEY = 'weekapp';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nl = x => String(Math.round(x * 100) / 100).replace('.', ',');
@@ -19,6 +20,15 @@ function load() {
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Opslaan lukt niet. Maak een back-up.'); } }
 addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(); } });
+
+/* Automatische kopie: na een halve minuut rust, en direct als je de app weglegt */
+const OWNER = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : 'BramKreuger';
+const Y = createSync({ get: () => S, owner: OWNER, restore: s => { S = s; save(); }, changed: () => { if (['', 'kopie', 'voortgang'].includes(location.hash.slice(1)) && !document.activeElement?.matches('input,textarea')) redraw(); } });
+let yt; const later = () => { clearTimeout(yt); yt = setTimeout(() => Y.push(), 30000); };
+addEventListener('online', () => Y.push());
+const KEYURL = 'https://github.com/settings/personal-access-tokens/new?name=Weekapp&description=Automatische+kopie&expires_in=none&contents=write';
+const moment = t => new Date(t).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const kopieText = y => !y.on ? 'Staat uit' : y.choice ? 'Je moet even kiezen' : y.err ? y.err : !y.ok ? 'Nog geen kopie gemaakt' : y.dirty ? `Laatste kopie ${moment(y.ok)}, nieuwe volgt vanzelf` : `Bijgewerkt, ${moment(y.ok)}`;
 
 let tt; function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2600); }
 const go = r => { if (location.hash === '#' + r) render(); else location.hash = r; };
@@ -43,6 +53,7 @@ const V = {
     const sport = `<span class="row"><span class="big">Sport</span><span>${w.visits} keer</span></span>${bar(w.visits, Math.max(3, w.visits))}<span class="mute small">${uur(w.min)}. Kracht: ${w.total} van ongeveer ${goal} sets</span>`;
     const tz = `<span class="row"><span class="big">Trekzak</span><span>${w.tzDays} van 5 dagen</span></span>${bar(w.tzDays, Math.max(5, w.tzDays))}<span class="mute small">${uur(w.tzMin)}${now ? '. ' + (!S.songs.length ? 'Voeg je eerste nummer toe' : due ? `${due} ${due === 1 ? 'stukje' : 'stukjes'} aan de beurt` : 'Niets moet, extra oefenen kan') : ''}</span>`;
     return `<div class="row"><h1>${title}</h1><span>${btn('week|-7', '‹', '', 'aria-label="Vorige week" style="width:44px;font-size:24px"')}${now ? '' : btn('week|7', '›', '', 'aria-label="Volgende week" style="width:44px;font-size:24px"')}</span></div>
+    ${now && Y.status.warn ? btn('go|kopie', `<b>Je kopie heeft aandacht nodig</b><br><span class="small">${esc(Y.status.err || (Y.status.choice ? 'Kies welke gegevens je wilt houden.' : 'Er is al dagen geen kopie gemaakt.'))}</span>`, 'card') : now && !Y.status.on ? btn('go|kopie', '<b>Zet je automatische kopie aan</b><br><span class="mute small">Nu staat alles alleen op dit toestel</span>', 'card') : ''}
     ${now && S.active ? btn('go|training', '<span class="big">Ga verder met je training</span>', 'card') : ''}
     ${now ? btn('go|sport', sport, 'card') + btn('go|trekzak', tz, 'card') : `<div class="card">${sport}</div><div class="card">${tz}</div>`}
     ${now ? btn('commute', `<span><span class="big">Woon-werk gefietst</span><br><span class="mute small">${ww ? 'Staat erin. Tik om terug te draaien.' : 'Eén tik, 1 uur'}</span></span><span class="ok ${ww ? 'on' : ''}">✓</span>`, 'card row', `aria-pressed="${!!ww}"`) : ''}
@@ -151,7 +162,17 @@ const V = {
     <h2>Sets deze week</h2>${R.FOCUS.Alles.map(k => { const n = w.sets[k] || 0, g = R.GROUPS[k]; return `<div class="g"><span>${g[0]}</span><div><i style="width:${Math.min(100, n / g[1] * 100)}%"></i></div><span>${n}/${g[1]}</span></div>`; }).join('')}
     <h2>Per week</h2><table><tr><th>Vanaf</th><th>Sport</th><th>Sets</th><th>Trekzak</th></tr>${wk.map(([m, x]) => `<tr><td>${dag(m)}</td><td>${x.visits}×, ${uur(x.min)}</td><td>${x.total}</td><td>${x.tzDays} ${x.tzDays === 1 ? 'dag' : 'dagen'}</td></tr>`).join('')}</table>
     ${S.songs.length ? `<h2>Trekzak</h2>${S.songs.filter(s => s.on).map(songLine).join('')}` : ''}
-    <h2>Back-up</h2><p>Alles staat alleen op dit toestel. Bewaar af en toe een kopie.${S.backup ? ` Laatste: ${dag(S.backup)}.` : ''}</p>${btn('export', 'Back-up bewaren')}<label class="link" style="cursor:pointer">Back-up terugzetten<input type="file" accept=".json,application/json" id="imp" style="position:absolute;opacity:0;width:1px"></label>${nav('voortgang')}`;
+    <h2>Kopie</h2>${btn('go|kopie', `<span>Automatische kopie</span><span class="mute small">${esc(kopieText(Y.status))}</span>`, 'line')}<p class="mute small">Je kunt ook zelf een bestand bewaren.</p>${btn('export', 'Back-up bewaren')}<label class="link" style="cursor:pointer">Back-up terugzetten<input type="file" accept=".json,application/json" id="imp" style="position:absolute;opacity:0;width:1px"></label>${nav('voortgang')}`;
+  },
+  kopie() {
+    const y = Y.status;
+    if (y.choice) return `${back('voortgang')}<h1>Welke gegevens wil je houden?</h1><p>De kopie en dit toestel zijn verschillend.</p><button class="card" data-a="choose|1"><b>De kopie</b><br><span class="mute small">${y.choice.log} keer iets gelogd${y.choice.at ? ', van ' + moment(y.choice.at) : ''}</span></button><button class="card" data-a="choose|0"><b>Dit toestel</b><br><span class="mute small">${S.log.length} keer iets gelogd</span></button><p class="mute small">De andere versie blijft op GitHub bewaard als je dit toestel kiest. Kies je de kopie, dan vervangt die wat er nu op dit toestel staat.</p>`;
+    if (y.on) return `${back('voortgang')}<h1>Automatische kopie</h1><p>${esc(kopieText(y))}</p>${y.err ? btn('unlink', 'Nieuwe sleutel invoeren') : btn('pushNow', 'Nu een kopie maken')}<p><a href="https://github.com/${OWNER}/weekapp-data/commits/main/weekapp.json" target="_blank" rel="noopener noreferrer">Oude versies bekijken</a></p><p class="mute small">De app bewaart na elke training of oefensessie. Zonder bereik gebeurt dat zodra je de app weer met internet opent.</p>${btn('unlink', 'Kopie uitzetten', 'link red')}`;
+    return `${back('voortgang')}<h1>Automatische kopie</h1><p>Je logboek gaat naar een privé-map op je eigen GitHub. Dit stel je één keer in.</p>
+    <h2>1. Open GitHub</h2><p><a href="${KEYURL}" target="_blank" rel="noopener noreferrer">Sleutel maken op GitHub</a></p><p class="mute small">Log in als dat nodig is. De naam en het recht zijn al ingevuld.</p>
+    <h2>2. Kies de map</h2><p>Kies bij <b>Repository access</b> voor <b>Only select repositories</b> en selecteer <b>weekapp-data</b>.</p>
+    <h2>3. Maak en kopieer</h2><p>Tik onderaan op <b>Generate token</b> en kopieer de sleutel. Hij begint met <b>github_pat_</b>.</p>
+    <h2>4. Plak hier</h2><input class="t" id="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Sleutel" placeholder="github_pat_…"><p class="mute small">De sleutel blijft op dit toestel. Deel hem met niemand.</p>${cta('Koppelen', 'link')}`;
   },
   start() {
     return `<h1>Startgegevens inladen?</h1><p>In deze link zitten ${pending.songs.length} nummers voor je trekzak.</p><p class="mute">Je sportlog blijft staan.</p>${cta('Inladen', 'loadStart')}`;
@@ -231,6 +252,13 @@ const A = {
     S.backup = today(); save(); const f = new File([JSON.stringify(S)], `weekapp-${today()}.json`, { type: 'application/json' }), a = document.createElement('a');
     a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); redraw();
   },
+  async link() {
+    const k = val('key'); toast('Even controleren…');
+    try { const r = await Y.connect(k); toast({ ok: 'Gelukt, je eerste kopie staat klaar', terug: 'Gelukt, alles staat terug', kies: 'Gekoppeld, kies nog even', later: 'Gekoppeld, kopie volgt' }[r]); go(r === 'terug' ? '' : 'kopie'); render(); } catch (e) { toast(e.message); }
+  },
+  unlink() { if (confirm('Kopie op dit toestel uitzetten? Wat al op GitHub staat, blijft daar.')) { Y.disconnect(); render(); } },
+  async pushNow() { toast(await Y.push() ? 'Kopie is bijgewerkt' : 'Lukt nu niet, de app probeert het later weer'); render(); },
+  async choose(v) { await Y.choose(v === '1'); toast(v === '1' ? 'Teruggezet' : 'Dit toestel is bewaard'); go(''); },
   loadStart() { S.songs = pending.songs; pending = null; toast('Ingeladen'); go(''); },
 };
 function results() {
@@ -251,8 +279,8 @@ function put(path, v) { // schrijf een ingevuld veld weg
 }
 A.step = (path, d) => { const el = document.querySelector(`[data-i="${path}"]`), v = Math.max(0, (num(el.value) ?? 0) + +d); put(path, String(v)); redraw(); };
 
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const [f, ...x] = b.dataset.a.split('|'); A[f](...x); save(); });
-document.addEventListener('input', e => { const p = e.target.dataset.i; if (p) { put(p, e.target.value); save(); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const [f, ...x] = b.dataset.a.split('|'); A[f](...x); save(); later(); });
+document.addEventListener('input', e => { const p = e.target.dataset.i; if (p) { put(p, e.target.value); save(); later(); } });
 document.addEventListener('change', async e => {
   if (e.target.dataset.f) { found[e.target.dataset.f].on = e.target.checked; results(); }
   else if (/^(set|kg|act\.|active\.min|log\..*\.min)/.test(e.target.dataset.i || '') && !/note|name/.test(e.target.dataset.i)) setTimeout(() => { if (!document.activeElement?.dataset?.i) redraw(); });
@@ -279,7 +307,7 @@ function tickRest() {
 }
 setInterval(tickRest, 500);
 let seen = today();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; if (seen !== today()) { seen = today(); render(); } wake(location.hash.slice(1).split('/')[0]); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { Y.push(true); return; } Y.push(); if (seen !== today()) { seen = today(); render(); } wake(location.hash.slice(1).split('/')[0]); });
 addEventListener('hashchange', () => { if (!readStart()) render(); });
 
 // Persoonlijke startlink: gegevens staan na het #-teken en gaan dus nooit naar een server.
@@ -293,5 +321,5 @@ function readStart() {
   history.replaceState(null, '', pending ? '#start' : '#'); render(); return true;
 }
 if (!readStart()) render();
-navigator.storage?.persist?.();
+navigator.storage?.persist?.(); Y.push();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
