@@ -1,0 +1,297 @@
+import * as R from './rules.js';
+const $ = document.getElementById('app'), KEY = 'weekapp';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const nl = x => String(Math.round(x * 100) / 100).replace('.', ',');
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : null; };
+const today = () => R.ymd(new Date());
+const uur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} u${m % 60 ? ' ' + m % 60 : ''}`;
+const over = n => n <= 0 ? 'vandaag' : n === 1 ? 'morgen' : `over ${n} dagen`;
+const fmt = (d, o) => R.parse(d).toLocaleDateString('nl-NL', o);
+const dag = d => fmt(d, { day: 'numeric', month: 'short' }).replace('.', '');
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+/* Opslag: alles blijft op dit toestel */
+let S = load();
+function load() {
+  const raw = localStorage.getItem(KEY);
+  if (raw) { try { const s = JSON.parse(raw); if (R.valid(s)) return s; } catch { /* hieronder */ } localStorage.setItem(KEY + '-kapot', raw); }
+  return R.emptyState();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Opslaan lukt niet. Maak een back-up.'); } }
+addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(); } });
+
+let tt; function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2600); }
+const go = r => { if (location.hash === '#' + r) render(); else location.hash = r; };
+const btn = (act, t, c = 'link', x = '') => `<button class="${c}" data-a="${esc(act)}" ${x}>${t}</button>`;
+const back = (r, t = 'Terug') => btn('go|' + r, t, 'link', 'style="padding-top:0"');
+const cta = (t, act) => `<div class="cta"><div>${btn(act, t, 'go')}</div></div>`;
+const nav = c => `<div class="cta" style="padding:8px 16px calc(8px + env(safe-area-inset-bottom))"><nav class="nav">${[['', 'Week'], ['gewichten', 'Gewichten'], ['voortgang', 'Voortgang']].map(([r, t]) => btn('go|' + r, t, '', r === c ? 'aria-current="page"' : '')).join('')}</nav></div>`;
+const chips = (a, on, act) => `<div class="chips">${a.map(([v, t]) => btn(act + '|' + v, esc(t), '', `aria-pressed="${!!on(v)}"`)).join('')}</div>`;
+const bar = (n, m) => `<div class="bar" aria-hidden="true">${Array.from({ length: m }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+const stepper = (path, v, d, label) => `<span class="step">${btn(`step|${path}|${-d}`, '−', '', `aria-label="${label} minder"`)}<input inputmode="decimal" aria-label="${label}" data-i="${path}" value="${v == null ? '' : nl(v)}" placeholder="?">${btn(`step|${path}|${d}`, '+', '', `aria-label="${label} meer"`)}</span>`;
+const ex = id => S.ex.find(e => e.id === id);
+const kgText = (e, kg) => !e.inc ? 'Eigen gewicht' : kg == null ? 'Nog invullen' : nl(kg) + ' kg';
+const unit = e => e.unit ? ' ' + e.unit : '';
+
+/* Schermen */
+let weekOf = null, act = null, found = [], opened = {};
+const V = {
+  ''() {
+    const d = today(), w = R.weekStats(S, weekOf || d), now = !weekOf || R.monday(weekOf) === R.monday(d), due = R.dueCards(S.songs, d).length;
+    const goal = Object.values(R.GROUPS).reduce((a, g) => a + g[1], 0), ww = commute();
+    const m = R.monday(weekOf || d), title = now ? cap(fmt(d, { weekday: 'long' })) : `${dag(m)} – ${dag(R.addDays(m, 6))}`;
+    const sport = `<span class="row"><span class="big">Sport</span><span>${w.visits} keer</span></span>${bar(w.visits, Math.max(3, w.visits))}<span class="mute small">${uur(w.min)}. Kracht: ${w.total} van ongeveer ${goal} sets</span>`;
+    const tz = `<span class="row"><span class="big">Trekzak</span><span>${w.tzDays} van 5 dagen</span></span>${bar(w.tzDays, Math.max(5, w.tzDays))}<span class="mute small">${uur(w.tzMin)}${now ? '. ' + (!S.songs.length ? 'Voeg je eerste nummer toe' : due ? `${due} ${due === 1 ? 'stukje' : 'stukjes'} aan de beurt` : 'Niets moet, extra oefenen kan') : ''}</span>`;
+    return `<div class="row"><h1>${title}</h1><span>${btn('week|-7', '‹', '', 'aria-label="Vorige week" style="width:44px;font-size:24px"')}${now ? '' : btn('week|7', '›', '', 'aria-label="Volgende week" style="width:44px;font-size:24px"')}</span></div>
+    ${now && S.active ? btn('go|training', '<span class="big">Ga verder met je training</span>', 'card') : ''}
+    ${now ? btn('go|sport', sport, 'card') + btn('go|trekzak', tz, 'card') : `<div class="card">${sport}</div><div class="card">${tz}</div>`}
+    ${now ? btn('commute', `<span><span class="big">Woon-werk gefietst</span><br><span class="mute small">${ww ? 'Staat erin. Tik om terug te draaien.' : 'Eén tik, 1 uur'}</span></span><span class="ok ${ww ? 'on' : ''}">✓</span>`, 'card row', `aria-pressed="${!!ww}"`) : ''}
+    <h2>${now ? 'Gedaan deze week' : 'Gedaan'}</h2>${w.log.map(l => btn('go|log/' + l.id, `<span>${cap(fmt(l.date, { weekday: 'short' }).replace('.', ''))} ${esc(l.name || l.kind)}</span><span class="mute">${uur(l.min)}${sub(l)}</span>`, 'line')).join('') || '<p class="mute">Nog niets.</p>'}
+    ${w.bike ? `<p class="mute small">Samen ${uur(w.bike)} gefietst.</p>` : ''}${nav('')}`;
+  },
+  sport() {
+    const k = S.prefs.kind || 'Kracht', head = `${back('')}<h1>Sport vandaag</h1>${chips(['Kracht', 'Hardlopen', 'Fietsen', 'Klimmen', 'Rekken', 'Anders'].map(x => [x, x]), v => v === k, 'kind')}`;
+    if (k !== 'Kracht') return other(head, k);
+    if (S.active) return `${head}<h2>Je bent nog bezig</h2><p>Er staat een training open van ${dag(S.active.date)}.</p>${btn('cancelTraining', 'Weggooien en opnieuw kiezen', 'link red')}${cta('Ga verder', 'go|training')}`;
+    const p = S.prefs, plan = R.buildPlan(S, today(), p), tired = R.tiredFrom(S.log, today());
+    return `${head}<h2>Hoeveel tijd heb je?</h2>${chips([20, 30, 45, 60].map(m => [m, m + ' min']), v => v === p.min, 'min')}
+    <h2>Waar heb je zin in?</h2>${chips(['Alles', 'Boven', 'Benen'].map(x => [x, x]), v => v === p.focus, 'focus')}
+    <details data-d="skip" ${p.skip.length || opened.skip ? 'open' : ''}><summary>Iets overslaan</summary>${chips(R.FOCUS.Alles.map(g => [g, R.GROUPS[g][0]]), v => p.skip.includes(v), 'skip')}<p class="mute small">Blijft overgeslagen tot je het weer uitzet.</p></details>
+    <h2>Dit wordt het</h2>${tired ? `<p class="small">Je deed net ${tired.kind.toLowerCase()}, dus je ${tired.area === 'o' ? 'benen krijgen' : 'bovenlichaam krijgt'} minder voorrang.</p>` : ''}
+    ${plan.length ? `<p class="mute small">${plan.reduce((a, q) => a + q.sets.length, 0)} sets, ongeveer ${R.planMinutes(S, plan, p.min)} min met opwarmen</p>${plan.map(q => { const e = ex(q.ex); return `<div class="line"><span>${esc(e.n)}<br><span class="mute small">${q.sets.length} × ${e.lo}–${e.hi}</span></span><span class="kg">${kgText(e, q.sets[0].kg)}</span></div>`; }).join('')}` : '<p>Hier past nu niets. Kies meer tijd of een andere focus.</p>'}
+    ${plan.length ? cta('Start training', 'start') : ''}`;
+  },
+  training() {
+    const a = S.active; if (!a) return V.sport();
+    const d = a.plan.flatMap(q => q.sets).filter(s => s.ok).length, t = a.plan.flatMap(q => q.sets).length;
+    return `${back('')}<div class="row"><h1>Training</h1>${rest()}</div><p class="mute">${d} van ${t} sets klaar. Volgorde maakt niet uit.</p>
+    ${a.plan.map((q, i) => { const e = ex(q.ex), k = q.sets.filter(s => s.ok).length; return btn('go|oef/' + i, `<span><b>${esc(e.n)}</b><br><span class="mute small">${k === q.sets.length ? 'Klaar' : `${k} van ${q.sets.length} sets`}</span></span><span class="kg">${kgText(e, q.sets[0].kg)}</span>`, 'line'); }).join('')}
+    <details data-d="add"><summary class="link">Oefening erbij</summary>${S.ex.filter(e => !e.off && !a.plan.some(q => q.ex === e.id)).map(e => btn('addEx|' + e.id, `<span>${esc(e.n)}</span><span class="mute small">${R.GROUPS[e.g][0]}</span>`, 'line')).join('')}</details>
+    ${d ? btn('go|klaar', 'Nu afronden') : btn('cancelTraining', 'Training weggooien', 'link red')}${d === t && t ? cta('Training afronden', 'go|klaar') : t ? cta(d ? 'Volgende oefening' : 'Begin', 'nextEx') : ''}`;
+  },
+  oef(i) {
+    const q = S.active?.plan[i]; if (!q) return V.training();
+    const e = ex(q.ex), n = R.next(S, e), l = n.last, alts = S.ex.filter(x => x.g === e.g && !x.off && !S.active.plan.some(p => p.ex === x.id));
+    const tip = n.up ? `Alles gehaald. Probeer ${nl(n.kg)} kg.` : R.stuck(S, e.id) ? 'Drie keer geen vooruitgang. Ga 10% lichter en bouw weer op, of wissel de oefening.' : !l && !n.own ? (e.inc ? 'Eerste keer. Kies een gewicht waarbij je er nog 3 over hebt.' : 'Eerste keer. Rustig en netjes.') : n.own ? 'Dit gewicht heb je zelf ingesteld.' : 'Probeer een herhaling meer dan vorige keer.';
+    return `${back('training', 'Overzicht')}<div class="row"><h1>${esc(e.n)}</h1>${rest()}</div>
+    ${l ? `<p class="mute">Vorige keer (${dag(l.date)}): ${setsText(e, l.sets)}</p>` : ''}<p>${tip}</p>
+    <div class="set head mute small"><span></span><span>${e.inc ? 'kg' + esc(unit(e)) : ''}</span><span>herhalingen</span><span>klaar</span></div>
+    ${q.sets.map((s, j) => `<div class="set"><span>Set ${j + 1}</span>${e.inc ? stepper(`set.${i}.${j}.kg`, s.kg, e.inc, `Kilo set ${j + 1}`) : '<span class="mute small">Eigen gewicht</span>'}${stepper(`set.${i}.${j}.r`, s.r, 1, `Herhalingen set ${j + 1}`)}${btn(`tick|${i}|${j}`, '✓', 'ok' + (s.ok ? ' on' : ''), `aria-pressed="${s.ok}" aria-label="Set ${j + 1} klaar"`)}</div>`).join('')}
+    <div class="chips" style="margin-top:20px">${btn(`sets|${i}|1`, 'Set erbij', '')}${q.sets.length > 1 ? btn(`sets|${i}|-1`, 'Set minder', '') : ''}${alts.map(x => btn(`swap|${i}|${x.id}`, 'Wissel: ' + esc(x.n), '')).join('')}${btn('dropEx|' + i, 'Vandaag niet', '')}</div>
+    ${q.sets.every(s => s.ok) ? cta('Volgende', 'nextEx') : cta('Set klaar', `tick|${i}|${q.sets.findIndex(s => !s.ok)}`)}`;
+  },
+  klaar() {
+    const a = S.active; if (!a) return V['']();
+    a.min ??= Math.max(1, Math.min(180, Math.round((Date.now() - a.start) / 6e4)));
+    return `${back('training', 'Terug naar training')}<h1>Lekker bezig</h1>${a.plan.filter(q => q.sets.some(s => s.ok)).map(q => `<div class="line"><span>${esc(ex(q.ex).n)}</span><span class="mute">${setsText(ex(q.ex), q.sets.filter(s => s.ok))}</span></div>`).join('')}
+    <h2>Hoe lang?</h2><div class="two">${stepper('active.min', a.min, 5, 'Minuten')}</div><h2>Hoe ging het?</h2><textarea rows="3" aria-label="Notitie" data-i="active.note" placeholder="Mag leeg blijven">${esc(a.note)}</textarea>
+    <p class="mute small">Wat je niet deed, blijft openstaan voor de volgende keer.</p>${cta('Opslaan', 'finish')}`;
+  },
+  gewichten() {
+    return `<h1>Mijn gewichten</h1><p class="mute">Dit staat klaar voor je volgende training.</p>${Object.entries(R.GROUPS).map(([g, [n]]) => { const L = S.ex.filter(e => e.g === g && !e.off); return L.length ? `<h2>${n}</h2>${L.map(e => { const x = R.next(S, e); return btn('go|ex/' + e.id, `<span>${esc(e.n)}<br><span class="mute small">${x.last ? `${dag(x.last.date)}: ${setsText(e, x.last.sets)}` : 'Nog niet gedaan'}</span></span><span class="kg">${kgText(e, x.kg)}${x.up ? '<br><span class="small" style="color:var(--green)">zwaarder</span>' : e.inc && e.unit ? `<br><span class="mute small" style="font-weight:400">${esc(e.unit)}</span>` : ''}</span>`, 'line'); }).join('')}` : ''; }).join('')}
+    ${S.ex.some(e => e.off) ? `<h2>Uitgezet</h2>${S.ex.filter(e => e.off).map(e => btn('go|ex/' + e.id, `<span>${esc(e.n)}</span><span class="mute small">bekijken</span>`, 'line')).join('')}` : ''}${btn('go|nieuw', 'Oefening toevoegen')}${nav('gewichten')}`;
+  },
+  ex(id) {
+    const e = ex(id); if (!e) return V.gewichten();
+    const h = R.history(S, id), x = R.next(S, e), best = h.reduce((a, b) => !a || b.v > a.v ? b : a, null);
+    return `${back('gewichten')}<h1>${esc(e.n)}</h1><p class="mute">${R.GROUPS[e.g][0]}, ${e.lo}–${e.hi} herhalingen</p>
+    ${e.inc ? `<h2>Volgende keer</h2><div class="two">${stepper('kg.' + id, x.kg, e.inc, 'Gewicht')}<span class="mute" style="align-self:center">kg${esc(unit(e))}</span></div><p class="small">${x.up ? 'Vorige keer haalde je alles, dus dit is een stap zwaarder.' : 'Pas aan als je een ander gewicht wilt klaarzetten.'}</p>` : ''}
+    ${best && e.inc ? `<h2>Beste set</h2><p>${nl(best.best.kg)} kg × ${best.best.r} op ${dag(best.date)}</p>` : ''}${e.inc && h.length > 1 ? `<h2>Geschatte maximale kracht</h2>${chart(h.slice(-12))}` : ''}
+    ${h.length ? `<h2>Alles wat je deed</h2><table><tr><th>Datum</th><th>Sets</th></tr>${[...h].reverse().slice(0, 40).map(r => `<tr><td>${dag(r.date)}</td><td>${setsText(e, r.sets)}</td></tr>`).join('')}</table>` : ''}
+    ${btn('offEx|' + id, e.off ? 'Oefening weer gebruiken' : 'Oefening uitzetten')}`;
+  },
+  nieuw() {
+    return `${back('gewichten')}<h1>Oefening toevoegen</h1><label class="f">Naam<input class="t" id="nn" maxlength="60"></label>
+    <h2>Spiergroep</h2><select id="ng" aria-label="Spiergroep">${Object.entries(R.GROUPS).map(([k, g]) => `<option value="${k}">${g[0]}</option>`).join('')}</select>
+    <h2>Herhalingen</h2><div class="two"><label class="f">Van<input class="t" id="nl" inputmode="numeric" value="8"></label><label class="f">Tot<input class="t" id="nh" inputmode="numeric" value="12"></label></div>
+    <h2>Stap in kilo's</h2><input class="t" id="ni" inputmode="decimal" value="2,5" aria-label="Stap in kilo's"><p class="mute small">Vul 0 in voor een oefening met eigen gewicht.</p>${cta('Toevoegen', 'saveEx')}`;
+  },
+  log(id) {
+    const l = S.log.find(x => x.id === id); if (!l) return V['']();
+    const by = {}; for (const s of l.sets || []) (by[s.ex] ??= []).push(s);
+    return `${back('')}<h1>${esc(l.name || l.kind)}</h1><p class="mute">${cap(fmt(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${l.feel ? ', voelde ' + l.feel.toLowerCase() : ''}${l.km ? `, ${nl(l.km)} km` : ''}</p>
+    ${Object.entries(by).map(([k, s]) => ex(k) ? `<div class="line"><span>${esc(ex(k).n)}</span><span class="mute">${setsText(ex(k), s)}</span></div>` : '').join('')}
+    <h2>Tijd in minuten</h2><div class="two">${stepper('log.' + id + '.min', l.min, 5, 'Minuten')}</div><h2>Notitie</h2><textarea rows="3" aria-label="Notitie" data-i="log.${id}.note">${esc(l.note)}</textarea>${btn('delLog|' + id, 'Verwijderen', 'link red')}`;
+  },
+  trekzak() {
+    const q = R.makeQueue(S.songs, today(), S.prefs.tz), due = R.dueCards(S.songs, today()).length - q.filter(x => x.mode === 'due').length;
+    return `${back('')}<h1>Trekzak vandaag</h1>${S.songs.length ? `${chips([5, 15, 25].map(m => [m, m + ' min']), v => v === S.prefs.tz, 'tzmin')}<h2>Nu aan de beurt</h2>
+    ${q.map(x => { const [s, c] = card(x); return `<div class="line"><span>${esc(s.n)}<br><span class="mute small">${esc(c.n)}</span></span><span class="mute small">${x.mode === 'extra' ? 'extra' : c.last || c.i ? 'herhalen' : 'nieuw'}</span></div>`; }).join('') || '<p>Je bent bij. Speel iets voor je lol.</p>'}${due > 0 ? `<p class="mute small">Nog ${due} andere. Die schuiven vanzelf door.</p>` : ''}
+    <h2>Mijn nummers</h2>${S.songs.filter(s => s.on).map(songLine).join('') || '<p class="mute">Geen nummers actief.</p>'}${S.songs.some(s => !s.on) ? `<h2>Voor later</h2>${S.songs.filter(s => !s.on).map(songLine).join('')}` : ''}` : '<p>Voeg eerst een nummer toe. Je kunt een titel typen of een hele lesmail plakken.</p>'}
+    ${btn('go|muziek', 'Nummer toevoegen')}${q.length ? cta('Start met oefenen', 'play') : ''}`;
+  },
+  oefen() {
+    const t = S.tz; if (!t || t.date !== today()) return V.trekzak();
+    if (!t.queue.length) return V.gespeeld();
+    const x = t.queue[0], [s, c] = card(x); if (!c) { t.queue.shift(); return V.oefen(); }
+    const when = r => x.mode === 'again' && r ? 'morgen' : !r ? (t.again[c.id] > 1 ? 'morgen' : 'zo meteen') : over(R.diff(R.rate(c, r, today(), x.mode).due, today()));
+    return `${back('gespeeld', 'Stoppen')}<p class="mute">${t.done} klaar, nog ${t.queue.length}</p><h1>${esc(s.n)}</h1><p class="big">${esc(c.n)}</p>
+    <p>${c.last || c.i ? 'Speel het één keer uit je hoofd. Haperde het? Oefen alleen die plek, langzaam.' : 'Kijk of luister eerst. Speel het daarna langzaam na.'}</p>${video(s)}
+    <details class="card" data-d="help"><summary>Het lukt niet</summary><p>Halveer het tempo, speel één hand of neem even pauze. Blijft één plek lastig? Maak er een eigen stukje van.</p><input class="t" id="np" maxlength="60" aria-label="Naam van het stukje" placeholder="Bijvoorbeeld wissel van rij">${btn('split', 'Stukje toevoegen')}</details>
+    <div class="cta"><div><p style="margin:0 0 8px">Hoe ging het?</p><div class="rate">${[['Opnieuw', 'bleef haperen'], ['Lastig', 'met stops'], ['Goed', 'rustig, zonder stop'], ['Makkelijk', 'op tempo']].map(([a, b], r) => btn('rate|' + r, `<b>${a}</b><span>${b}</span><span>${when(r)}</span>`, '')).join('')}</div></div></div>`;
+  },
+  gespeeld() {
+    const t = S.tz; if (!t?.done) return V.trekzak();
+    return `<h1>Lekker gespeeld</h1><p>${t.done} ${t.done === 1 ? 'stukje' : 'stukjes'} in ${uur(S.log.find(l => l.id === t.id)?.min || 1)}.</p><h2>Komt terug</h2>${S.songs.filter(s => s.on).flatMap(s => R.open(s).map(c => [s, c])).sort((a, b) => a[1].due.localeCompare(b[1].due)).slice(0, 12).map(([s, c]) => `<div class="line"><span>${esc(s.n)}<br><span class="mute small">${esc(c.n)}</span></span><span class="mute">${over(R.diff(c.due, today()))}</span></div>`).join('')}${cta('Klaar', 'go|')}`;
+  },
+  nummer(id) {
+    const s = S.songs.find(x => x.id === id); if (!s) return V.trekzak();
+    return `${back('trekzak')}<h1>${esc(s.n)}</h1><p class="mute">${s.on ? R.level(s) : 'Voor later'}</p>${video(s)}<h2>Stukjes</h2>
+    ${s.cards.map(c => `<div class="line"><span>${esc(c.n)}<br><span class="mute small">${!s.on ? 'staat stil' : R.locked(s, c) ? 'als de rest goed gaat' : over(R.diff(c.due, today()))}</span></span>${s.cards.length > 1 ? btn(`delCard|${id}|${c.id}`, 'Weg', 'mute small', `aria-label="${esc(c.n)} verwijderen"`) : ''}</div>`).join('')}
+    <h2>Stukje toevoegen</h2><input class="t" id="np" maxlength="60" aria-label="Naam van het stukje" placeholder="Bijvoorbeeld deel B">${btn('addCard|' + id, 'Toevoegen')}
+    ${btn('songOn|' + id, s.on ? 'Bewaren voor later' : 'Nu gaan leren')}${btn('delSong|' + id, 'Nummer verwijderen', 'link red')}`;
+  },
+  muziek() {
+    return `${back('trekzak')}<h1>Nummer toevoegen</h1><p>Typ een titel, of plak de hele lesmail. De app haalt de nummers en video's eruit.</p><textarea id="mail" rows="7" aria-label="Titel of lesmail" data-i="mail" placeholder="Bijvoorbeeld: De Lifter"></textarea><div id="res"></div>`;
+  },
+  voortgang() {
+    const d = today(), w = R.weekStats(S, d), wk = Array.from({ length: 6 }, (_, i) => R.addDays(R.monday(d), -7 * i)).map(m => [m, R.weekStats(S, m)]);
+    const up = S.ex.filter(e => e.inc).map(e => { const h = R.history(S, e.id), old = h.filter(x => R.diff(d, x.date) >= 28).at(-1) || h[0]; return h.length > 1 && { e, a: old, b: h.at(-1) }; }).filter(x => x && x.b.v > x.a.v).sort((a, b) => b.b.v / b.a.v - a.b.v / a.a.v).slice(0, 5);
+    return `<h1>Voortgang</h1><h2>Sterker geworden</h2>${up.map(({ e, a, b }) => btn('go|ex/' + e.id, `<span>${esc(e.n)}<br><span class="mute small">sinds ${dag(a.date)}</span></span><span>${nl(a.best.kg)} × ${a.best.r} → <b>${nl(b.best.kg)} × ${b.best.r}</b></span>`, 'line')).join('') || '<p class="mute">Dit vult zich na een paar trainingen.</p>'}
+    <h2>Sets deze week</h2>${R.FOCUS.Alles.map(k => { const n = w.sets[k] || 0, g = R.GROUPS[k]; return `<div class="g"><span>${g[0]}</span><div><i style="width:${Math.min(100, n / g[1] * 100)}%"></i></div><span>${n}/${g[1]}</span></div>`; }).join('')}
+    <h2>Per week</h2><table><tr><th>Vanaf</th><th>Sport</th><th>Sets</th><th>Trekzak</th></tr>${wk.map(([m, x]) => `<tr><td>${dag(m)}</td><td>${x.visits}×, ${uur(x.min)}</td><td>${x.total}</td><td>${x.tzDays} ${x.tzDays === 1 ? 'dag' : 'dagen'}</td></tr>`).join('')}</table>
+    ${S.songs.length ? `<h2>Trekzak</h2>${S.songs.filter(s => s.on).map(songLine).join('')}` : ''}
+    <h2>Back-up</h2><p>Alles staat alleen op dit toestel. Bewaar af en toe een kopie.${S.backup ? ` Laatste: ${dag(S.backup)}.` : ''}</p>${btn('export', 'Back-up bewaren')}<label class="link" style="cursor:pointer">Back-up terugzetten<input type="file" accept=".json,application/json" id="imp" style="position:absolute;opacity:0;width:1px"></label>${nav('voortgang')}`;
+  },
+  start() {
+    return `<h1>Startgegevens inladen?</h1><p>In deze link zitten ${pending.songs.length} nummers voor je trekzak.</p><p class="mute">Je sportlog blijft staan.</p>${cta('Inladen', 'loadStart')}`;
+  },
+};
+let pending = null;
+const setsText = (e, s) => !e.inc ? s.map(x => x.r).join(', ') : new Set(s.map(x => x.kg)).size === 1 ? `${nl(s[0].kg || 0)} kg × ${s.map(x => x.r).join(', ')}` : s.map(x => `${nl(x.kg || 0)} × ${x.r}`).join(', ');
+const sub = l => l.sets ? `, ${l.sets.length} sets` : l.km ? `, ${nl(l.km)} km` : l.commute ? ', woon-werk' : '';
+const songLine = s => btn('go|nummer/' + s.id, `<span>${esc(s.n)}</span><span class="mute small">${s.on ? R.level(s) : ''}</span>`, 'line');
+const video = s => /^https:\/\//.test(s.url || '') ? `<p><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Video bekijken</a></p>` : '';
+const card = x => { const s = S.songs.find(s => s.id === x.s); return [s, s?.cards.find(c => c.id === x.c)]; };
+const commute = () => S.log.find(l => l.commute && l.date === today());
+const rest = () => S.active?.rest > Date.now() ? '<span class="rest" id="rest"></span>' : '';
+const TIP = { Fietsen: 'Voor andere ritten. Woon-werk tik je aan op het weekscherm.', Klimmen: 'Klim wat je wilt. Je bovenlichaam krijgt daarna minder voorrang bij kracht.', Rekken: 'Heupbuigers, hamstrings, kuiten, borst en bovenrug. Elk 2 × 40 seconden.', Anders: 'Zwemmen, voetbal, wandelen: alles telt.' };
+function other(head, k) {
+  const run = R.runStep(S.log);
+  if (act?.k !== k) act = { k, min: { Hardlopen: run.min, Fietsen: 30, Klimmen: 90, Rekken: 10, Anders: 30 }[k], km: 0, feel: '', name: '', note: '' };
+  return `${head}<h2>Voorstel</h2><p>${k === 'Hardlopen' ? run.text : TIP[k]}</p>${k === 'Anders' ? `<label class="f">Wat deed je?<input class="t" data-i="act.name" maxlength="40" value="${esc(act.name)}" placeholder="Bijvoorbeeld zwemmen"></label>` : ''}
+  <h2>Loggen</h2><div class="two"><div class="f">Minuten${stepper('act.min', act.min, 5, 'Minuten')}</div>${k === 'Hardlopen' || k === 'Fietsen' ? `<div class="f">Kilometer${stepper('act.km', act.km, .5, 'Kilometer')}</div>` : ''}</div>
+  <h2>Hoe voelde het?</h2>${chips(['Licht', 'Goed', 'Zwaar'].map(x => [x, x]), v => v === act.feel, 'feel')}<textarea style="margin-top:12px" rows="2" aria-label="Notitie" data-i="act.note" placeholder="Notitie, mag leeg blijven">${esc(act.note)}</textarea>${cta('Opslaan', 'saveAct')}`;
+}
+function chart(h) {
+  const lo = Math.min(...h.map(x => x.v)), hi = Math.max(...h.map(x => x.v)), X = i => 16 + i * 308 / (h.length - 1), Y = v => 100 - (hi === lo ? .5 : (v - lo) / (hi - lo)) * 76, w = 308 / (h.length - 1);
+  const label = i => `${nl(h[i].v)} kg op ${dag(h[i].date)} (${nl(h[i].best.kg)} kg × ${h[i].best.r})`;
+  return `<div class="card"><p id="pt" aria-live="polite">${label(h.length - 1)}</p><svg viewBox="0 0 340 132" role="img" aria-label="Geschatte maximale kracht, ${h.length} trainingen"><line x1="16" x2="324" y1="110" y2="110" stroke="var(--line)"/><polyline fill="none" stroke="var(--green)" stroke-width="2" points="${h.map((x, i) => X(i) + ',' + Y(x.v)).join(' ')}"/>${h.map((x, i) => `<circle cx="${X(i)}" cy="${Y(x.v)}" r="5" fill="var(--green)" stroke="var(--card)" stroke-width="2"/><rect data-pt="${esc(label(i))}" x="${X(i) - w / 2}" y="0" width="${w}" height="132" fill="transparent"/>`).join('')}<text x="10" y="128" font-size="12" fill="var(--mute)">${dag(h[0].date)}</text><text x="330" y="128" font-size="12" text-anchor="end" fill="var(--mute)">${dag(h.at(-1).date)}</text></svg></div>`;
+}
+
+/* Acties */
+const redraw = () => { const y = scrollY; render(true); scrollTo(0, y); };
+const val = id => document.getElementById(id)?.value.trim() || '';
+const add = l => S.log.push({ id: R.uid(), at: Date.now(), date: today(), ...l });
+const insert = (s, c) => { const i = s.cards.findIndex(x => x.all); s.cards.splice(i < 0 ? s.cards.length : i, 0, c); };
+const A = {
+  go: r => go(r),
+  week(n) { weekOf = R.addDays(weekOf || today(), +n); if (R.monday(weekOf) >= R.monday(today())) weekOf = null; render(); },
+  commute() { const l = commute(); if (l) S.log = S.log.filter(x => x !== l); else add({ kind: 'Fietsen', min: 60, commute: true }); redraw(); },
+  kind(v) { S.prefs.kind = v; redraw(); }, min(v) { S.prefs.min = +v; redraw(); }, focus(v) { S.prefs.focus = v; redraw(); }, feel(v) { act.feel = act.feel === v ? '' : v; redraw(); }, tzmin(v) { S.prefs.tz = +v; redraw(); },
+  skip(v) { const s = S.prefs.skip; S.prefs.skip = s.includes(v) ? s.filter(x => x !== v) : [...s, v]; opened.skip = true; redraw(); },
+  start() { S.active = { date: today(), start: Date.now(), plan: R.buildPlan(S, today(), S.prefs), rest: 0, note: '' }; go('training'); },
+  cancelTraining() { if (confirm('Deze training weggooien?')) { S.active = null; go('sport'); } },
+  nextEx() { const i = S.active.plan.findIndex(q => q.sets.some(s => !s.ok)); go(i < 0 ? 'klaar' : 'oef/' + i); },
+  tick(i, j) {
+    const q = S.active.plan[i], s = q.sets[j], e = ex(q.ex);
+    if (!s.ok && e.inc && s.kg == null) { toast('Vul eerst je gewicht in'); document.querySelector(`[data-i="set.${i}.${j}.kg"]`)?.focus(); return; }
+    s.ok = !s.ok; S.active.rest = s.ok ? Date.now() + (e.cost > 2.5 ? 120 : 75) * 1000 : 0; delete S.active.min; redraw();
+  },
+  sets(i, n) { const s = S.active.plan[i].sets; if (+n > 0) s.push({ ...s.at(-1), ok: false }); else if (s.length > 1) s.pop(); redraw(); },
+  swap(i, id) { const q = S.active.plan[i], done = q.sets.filter(s => s.ok); const it = R.planItem(S, ex(id), Math.max(1, q.sets.length - done.length)); if (done.length) { q.sets = done; S.active.plan.splice(+i + 1, 0, it); go('oef/' + (+i + 1)); } else { S.active.plan[i] = it; render(); } },
+  addEx(id) { S.active.plan.push(R.planItem(S, ex(id), 2)); go('oef/' + (S.active.plan.length - 1)); },
+  dropEx(i) { const q = S.active.plan[i], done = q.sets.filter(s => s.ok); if (done.length) q.sets = done; else S.active.plan.splice(i, 1); go('training'); },
+  finish() {
+    const a = S.active, sets = a.plan.flatMap(q => q.sets.filter(s => s.ok).map(s => ({ ex: q.ex, kg: s.kg || 0, r: s.r })));
+    if (sets.length) add({ date: a.date, kind: 'Kracht', min: a.min, note: a.note.trim(), sets }); S.active = null; toast('Training opgeslagen'); go('');
+  },
+  saveAct() { const a = act; if (!a.min) return toast('Vul de tijd in'); add({ kind: a.k, name: a.k === 'Anders' ? a.name.trim() : '', min: a.min, km: a.km, feel: a.feel, note: a.note.trim() }); act = null; toast('Opgeslagen'); go(''); },
+  delLog(id) { if (confirm('Dit verwijderen uit je logboek?')) { S.log = S.log.filter(l => l.id !== id); go(''); } },
+  offEx(id) { const e = ex(id); e.off = !e.off; go('gewichten'); },
+  saveEx() {
+    const n = val('nn'), lo = num(val('nl')), hi = num(val('nh')), inc = num(val('ni')); if (!n) return toast('Geef de oefening een naam');
+    if (!lo || !hi || hi < lo || inc == null) return toast('Controleer de herhalingen en de stap');
+    S.ex.push({ id: 'x' + R.uid(), n, g: val('ng'), lo: Math.round(lo), hi: Math.round(hi), inc, cost: 2.5, unit: '' }); toast('Toegevoegd'); go('gewichten');
+  },
+  play() { S.tz = { id: null, date: today(), start: Date.now(), queue: R.makeQueue(S.songs, today(), S.prefs.tz), done: 0, again: {} }; go('oefen'); },
+  rate(r) {
+    r = +r; const t = S.tz, x = t.queue.shift(), [s, c] = card(x); const o = R.rate(c, r, today(), x.mode); o.first ??= today(); s.cards[s.cards.indexOf(c)] = o;
+    if (!r) { t.again[c.id] = (t.again[c.id] || 0) + 1; if (t.again[c.id] <= 2) t.queue.push({ ...x, mode: 'again' }); }
+    t.done++; let l = S.log.find(l => l.id === t.id); if (!l) { add({ kind: 'Trekzak', min: 1 }); l = S.log.at(-1); t.id = l.id; }
+    l.min = Math.max(1, Math.min(120, Math.round((Date.now() - t.start) / 6e4))); t.queue.length ? render() : go('gespeeld');
+  },
+  split() { const v = val('np'); if (!v) return toast('Geef het stukje een naam'); const x = S.tz.queue[0], [s] = card(x), c = R.newCard(v, today()); insert(s, c); S.tz.queue.splice(1, 0, { s: s.id, c: c.id, mode: 'due' }); toast('Komt hierna'); render(); },
+  addCard(id) { const v = val('np'); if (!v) return toast('Geef het stukje een naam'); insert(S.songs.find(s => s.id === id), R.newCard(v, today())); redraw(); },
+  delCard(id, c) { if (!confirm('Dit stukje verwijderen?')) return; const s = S.songs.find(s => s.id === id); s.cards = s.cards.filter(x => x.id !== c); redraw(); },
+  songOn(id) { const s = S.songs.find(s => s.id === id); s.on = !s.on; redraw(); },
+  delSong(id) { if (confirm('Dit nummer en de voortgang verwijderen?')) { S.songs = S.songs.filter(s => s.id !== id); go('trekzak'); } },
+  putSongs() { found.filter(f => f.on).forEach(f => S.songs.push(R.newSong(f.n, f.url, today()))); toast('Toegevoegd'); go('trekzak'); },
+  async export() {
+    S.backup = today(); save(); const f = new File([JSON.stringify(S)], `weekapp-${today()}.json`, { type: 'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); redraw();
+  },
+  loadStart() { S.songs = pending.songs; pending = null; toast('Ingeladen'); go(''); },
+};
+function results() {
+  const n = found.filter(f => f.on).length;
+  document.getElementById('res').innerHTML = found.length ? `<h2>Gevonden</h2>${found.map((f, i) => f.dup ? `<div class="line"><span>${esc(f.n)}</span><span class="mute small">heb je al</span></div>` : `<label class="line"><span>${esc(f.n)}</span><input type="checkbox" data-f="${i}" ${f.on ? 'checked' : ''}></label>`).join('')}<p class="mute small">Elk nummer begint met drie stukjes: melodie rechts, bas links en samen spelen. Die kun je later aanpassen.</p>${n ? cta(n === 1 ? '1 nummer toevoegen' : n + ' nummers toevoegen', 'putSongs') : ''}` : '';
+}
+function put(path, v) { // schrijf een ingevuld veld weg
+  const p = path.split('.');
+  if (p[0] === 'mail') { found = R.findSongs(v, S.songs).map(f => ({ ...f, on: !f.dup })); return results(); }
+  if (p[0] === 'act' && (p[1] === 'name' || p[1] === 'note')) { act[p[1]] = v; return; }
+  if (p.at(-1) === 'note') { (p[0] === 'active' ? S.active : S.log.find(l => l.id === p[1])).note = v; return; }
+  const n = num(v); if (n == null) return;
+  if (p[0] === 'set') { const q = S.active.plan[p[1]].sets, j = +p[2]; q.forEach((s, k) => { if (k === j || (p[3] === 'kg' && k > j && !s.ok)) s[p[3]] = p[3] === 'r' ? Math.round(n) : n; }); }
+  else if (p[0] === 'kg') S.kg[p[1]] = { kg: n, at: Date.now() };
+  else if (p[0] === 'act') act[p[1]] = n;
+  else if (p[0] === 'active') S.active.min = Math.round(n);
+  else if (p[0] === 'log') S.log.find(l => l.id === p[1]).min = Math.round(n);
+}
+A.step = (path, d) => { const el = document.querySelector(`[data-i="${path}"]`), v = Math.max(0, (num(el.value) ?? 0) + +d); put(path, String(v)); redraw(); };
+
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const [f, ...x] = b.dataset.a.split('|'); A[f](...x); save(); });
+document.addEventListener('input', e => { const p = e.target.dataset.i; if (p) { put(p, e.target.value); save(); } });
+document.addEventListener('change', async e => {
+  if (e.target.dataset.f) { found[e.target.dataset.f].on = e.target.checked; results(); }
+  else if (/^(set|kg|act\.|active\.min|log\..*\.min)/.test(e.target.dataset.i || '') && !/note|name/.test(e.target.dataset.i)) setTimeout(() => { if (!document.activeElement?.dataset?.i) redraw(); });
+  else if (e.target.id === 'imp' && e.target.files[0]) {
+    try { const s = JSON.parse(await e.target.files[0].text()); if (!R.valid(s)) throw 0; if (confirm(`Back-up terugzetten? Er staan ${s.log.length} dingen in. Dit vervangt wat er nu in de app staat.`)) { S = s; save(); toast('Teruggezet'); go(''); } } catch { toast('Dit is geen geldige back-up'); }
+    e.target.value = '';
+  }
+});
+document.addEventListener('toggle', e => { const d = e.target.dataset?.d; if (d) opened[d] = e.target.open; }, true);
+for (const t of ['pointerover', 'click']) document.addEventListener(t, e => { const p = e.target.dataset?.pt; if (p) document.getElementById('pt').textContent = p; });
+
+let lastRoute = null, lock = null;
+function render(keep) {
+  const [r, x] = decodeURIComponent(location.hash.slice(1)).split('/'), v = Object.hasOwn(V, r) && (r !== 'start' || pending) ? r : '';
+  if (location.hash !== lastRoute) { opened = {}; lastRoute = location.hash; }
+  $.className = v === 'oefen' ? 'tall' : ''; $.innerHTML = V[v](x); if (!keep) scrollTo(0, 0); save(); tickRest(); wake(v);
+}
+async function wake(v) { const want = ['training', 'oef', 'oefen'].includes(v); try { if (want && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen'); else if (!want && lock) { await lock.release(); lock = null; } } catch { /* mag mislukken */ } }
+function tickRest() {
+  const el = document.getElementById('rest'); if (!S.active?.rest) return;
+  const s = Math.ceil((S.active.rest - Date.now()) / 1000);
+  if (s <= 0) { S.active.rest = 0; navigator.vibrate?.(300); el?.remove(); return save(); }
+  if (el) el.textContent = `Rust ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+setInterval(tickRest, 500);
+let seen = today();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; if (seen !== today()) { seen = today(); render(); } wake(location.hash.slice(1).split('/')[0]); });
+addEventListener('hashchange', () => { if (!readStart()) render(); });
+
+// Persoonlijke startlink: gegevens staan na het #-teken en gaan dus nooit naar een server.
+function readStart() {
+  const m = location.hash.match(/^#start=([\w-]+)$/); if (!m) return false;
+  try {
+    const t = new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))), d = JSON.parse(t);
+    if (Array.isArray(d) && !S.songs.length) { pending = { songs: d.map(([n, url, on, cards]) => ({ id: R.uid(), n: String(n), url: String(url || ''), on: !!on, cards: cards.map(([c, i, due, all]) => ({ ...R.newCard(String(c), R.addDays(today(), +due || 0), !!all), i: +i || 0 })) })) }; }
+    else toast('Er staan al nummers in je app');
+  } catch { toast('Deze startlink klopt niet'); }
+  history.replaceState(null, '', pending ? '#start' : '#'); render(); return true;
+}
+if (!readStart()) render();
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
