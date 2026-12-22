@@ -1,4 +1,5 @@
 import * as R from './rules.js';
+import { figure, cue } from './figures.js';
 import { createSync } from './sync.js';
 const $ = document.getElementById('app'), KEY = 'weekapp';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -12,7 +13,7 @@ const dag = d => fmt(d, { day: 'numeric', month: 'short' }).replace('.', '');
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 /* Opslag: alles blijft op dit toestel */
-const fresh = s => { s = R.migrate(s); if (s.tz && !s.tz.r) s.tz = null; return s; };
+const fresh = s => { s = R.addNew(R.migrate(s)); if (s.tz && !s.tz.r) s.tz = null; return s; };
 let S = load();
 function load() {
   const raw = localStorage.getItem(KEY);
@@ -49,6 +50,24 @@ const long = m => m > 150 ? '<p class="small">Timer laten doorlopen? Pas de tijd
 const unit = e => e.unit ? ' ' + e.unit : '';
 
 /* Schermen */
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const help = e => `${figure(e.id, 0, still)}${cue(e.id) ? `<p>${cue(e.id)}</p>` : ''}<p class="small"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(e.n + ' oefening uitvoering')}" target="_blank" rel="noopener noreferrer">Filmpje zoeken</a></p>`;
+const CELLS = 19;
+function heat() {
+  const d = today(), what = S.prefs.heat || 'Alles', map = R.dayMap(S.log, what), z = R.streaks(map, d), from = R.addDays(R.monday(d), -7 * (CELLS - 1)), p = 18;
+  let g = '', months = '', last = '', lx = -99;
+  for (let w = 0; w < CELLS; w++) {
+    const mo = R.addDays(from, w * 7), m = fmt(mo, { month: 'short' }).replace('.', ''); if (m !== last) { if (w * p - lx > 34 && w < CELLS - 1) { months += `<text x="${w * p}" y="10">${m}</text>`; lx = w * p; } last = m; }
+    for (let i = 0; i < 7; i++) { const x = R.addDays(mo, i); if (x > d) break; g += `<rect data-a="day|${x}" class="h${map[x]?.lv || 0}${x === picked ? ' sel' : ''}" x="${w * p + 1}" y="${i * p + 17}" width="15" height="15" rx="4"/>`; }
+  }
+  const L = S.log.filter(l => l.date === picked && (what === 'Alles' || (l.kind === 'Trekzak') === (what === 'Trekzak')));
+  return `<div class="card heat">${chips(['Alles', 'Sport', 'Trekzak'].map(x => [x, x]), v => v === what, 'heat')}
+  <svg viewBox="0 0 ${CELLS * p} 144" role="img" aria-label="Laatste ${CELLS} weken: ${z.month} actieve dagen in de laatste 30 dagen">${months}${g}</svg>
+  <div class="row small mute"><span aria-live="polite">${picked ? `${cap(fmt(picked, { weekday: 'short' }).replace('.', ''))} ${dag(picked)}: ${L.map(l => `${esc((l.name || l.kind).toLowerCase())} ${uur(l.min)}`).join(', ') || 'niets gelogd'}` : 'Tik op een dag'}</span><span class="legend" aria-hidden="true">minder ${[0, 1, 2, 3, 4].map(i => `<i class="h${i}"></i>`).join('')} meer</span></div>
+  <div class="stats"><span><b>${z.now}</b>${z.now === 1 ? 'dag' : 'dagen'} op rij</span><span><b>${z.best}</b>langste reeks</span><span><b>${z.month}</b>van 30 dagen</span></div></div>`;
+}
+let picked = null, swapped = {};
+const preview = () => R.buildPlan(S, today(), S.prefs).map(q => swapped[q.ex] && ex(swapped[q.ex]) ? { ...R.planItem(S, ex(swapped[q.ex]), q.sets.length), from: q.ex } : q);
 let weekOf = null, act = null, found = [], opened = {};
 const V = {
   ''() {
@@ -58,6 +77,7 @@ const V = {
     const sport = `<span class="row"><span class="big">Sport</span><span>${w.visits} keer</span></span>${bar(w.visits, Math.max(3, w.visits))}<span class="mute small">${uur(w.min)}. Kracht: ${w.total} van ongeveer ${goal} sets</span>`;
     const tz = `<span class="row"><span class="big">Trekzak</span><span>${w.tzDays} van 5 dagen</span></span>${bar(w.tzDays, Math.max(5, w.tzDays))}<span class="mute small">${uur(w.tzMin)}${now ? '. ' + (!S.songs.length ? 'Voeg je eerste nummer toe' : tip ? 'Voorstel: ' + tip : 'Speel waar je zin in hebt') : ''}</span>`;
     return `<div class="row"><h1>${title}</h1><span>${btn('week|-7', '‹', '', 'aria-label="Vorige week" style="width:44px;font-size:24px"')}${now ? '' : btn('week|7', '›', '', 'aria-label="Volgende week" style="width:44px;font-size:24px"')}</span></div>
+    ${now ? heat() : ''}
     ${now && Y.status.warn ? btn('go|kopie', `<b>Je kopie heeft aandacht nodig</b><br><span class="small">${esc(Y.status.err || (Y.status.choice ? 'Kies welke gegevens je wilt houden.' : 'Er is al dagen geen kopie gemaakt.'))}</span>`, 'card') : now && !Y.status.on ? btn('go|kopie', '<b>Zet je automatische kopie aan</b><br><span class="mute small">Nu staat alles alleen op dit toestel</span>', 'card') : ''}
     ${now && S.active ? btn('go|training', `<span class="big">Ga verder met je training</span>${clock(S.active.start)}`, 'card row') : ''}
     ${now && S.tz ? btn('go|' + (S.tz.min ? 'gespeeld' : 'oefen'), `<span class="big">${S.tz.min ? 'Rond je trekzaksessie af' : 'Je bent aan het oefenen'}</span>${S.tz.min ? '' : clock(S.tz.start)}`, 'card row') : ''}
@@ -70,32 +90,38 @@ const V = {
     const k = S.prefs.kind || 'Kracht', head = `${back('')}<h1>Sport vandaag</h1>${chips(['Kracht', 'Hardlopen', 'Fietsen', 'Klimmen', 'Rekken', 'Anders'].map(x => [x, x]), v => v === k, 'kind')}`;
     if (k !== 'Kracht') return other(head, k);
     if (S.active) return `${head}<h2>Je bent nog bezig</h2><p>Er staat een training open van ${dag(S.active.date)}.</p>${btn('cancelTraining', 'Weggooien en opnieuw kiezen', 'link red')}${cta('Ga verder', 'go|training')}`;
-    const p = S.prefs, plan = R.buildPlan(S, today(), p), tired = R.tiredFrom(S.log, today());
+    const p = S.prefs, plan = preview(), tired = R.tiredFrom(S.log, today());
     return `${head}<h2>Hoeveel tijd heb je?</h2>${chips([20, 30, 45, 60].map(m => [m, m + ' min']), v => v === p.min, 'min')}
     <h2>Waar heb je zin in?</h2>${chips(['Alles', 'Boven', 'Benen'].map(x => [x, x]), v => v === p.focus, 'focus')}
     <details data-d="skip" ${p.skip.length || opened.skip ? 'open' : ''}><summary>Iets overslaan</summary>${chips(R.FOCUS.Alles.map(g => [g, R.GROUPS[g][0]]), v => p.skip.includes(v), 'skip')}<p class="mute small">Blijft overgeslagen tot je het weer uitzet.</p></details>
     <h2>Dit wordt het</h2>${tired ? `<p class="small">Je deed net ${tired.kind.toLowerCase()}, dus je ${tired.area === 'o' ? 'benen krijgen' : 'bovenlichaam krijgt'} minder voorrang.</p>` : ''}
-    ${plan.length ? `<p class="mute small">${plan.reduce((a, q) => a + q.sets.length, 0)} sets, ongeveer ${R.planMinutes(S, plan, p.min)} min met opwarmen</p>${plan.map(q => { const e = ex(q.ex); return `<div class="line"><span>${esc(e.n)}<br><span class="mute small">${q.sets.length} × ${e.lo}–${e.hi}</span></span><span class="kg">${kgText(e, q.sets[0].kg)}</span></div>`; }).join('')}` : '<p>Hier past nu niets. Kies meer tijd of een andere focus.</p>'}
+    ${plan.length ? `<p class="mute small">${plan.reduce((a, q) => a + q.sets.length, 0)} sets, ongeveer ${R.planMinutes(S, plan, p.min)} min met opwarmen</p>${plan.map(q => { const e = ex(q.ex); return `<div class="line"><span>${esc(e.n)}<br><span class="mute small">${q.sets.length} × ${e.lo}–${e.hi}, ${kgText(e, q.sets[0].kg).toLowerCase()}</span></span>${btn('go|wissel/p' + q.ex, 'Wissel', 'swap', `aria-label="${esc(e.n)} wisselen"`)}</div>`; }).join('')}` : '<p>Hier past nu niets. Kies meer tijd of een andere focus.</p>'}
     ${plan.length ? cta('Start training', 'start') : ''}`;
   },
   training() {
     const a = S.active; if (!a) return V.sport();
     const d = a.plan.flatMap(q => q.sets).filter(s => s.ok).length, t = a.plan.flatMap(q => q.sets).length;
     return `${back('')}<div class="row"><h1>Training</h1>${clock(a.start)}</div>${rest()}<p class="mute">${d} van ${t} sets klaar. Volgorde maakt niet uit.</p>
-    ${a.plan.map((q, i) => { const e = ex(q.ex), k = q.sets.filter(s => s.ok).length; return btn('go|oef/' + i, `<span><b>${esc(e.n)}</b><br><span class="mute small">${k === q.sets.length ? 'Klaar' : `${k} van ${q.sets.length} sets`}</span></span><span class="kg">${kgText(e, q.sets[0].kg)}</span>`, 'line'); }).join('')}
+    ${a.plan.map((q, i) => { const e = ex(q.ex), k = q.sets.filter(s => s.ok).length; return `<div class="line">${btn('go|oef/' + i, `<span><b>${esc(e.n)}</b><br><span class="mute small">${k === q.sets.length ? 'Klaar' : `${k} van ${q.sets.length} sets`}</span></span><span class="kg">${kgText(e, q.sets[0].kg)}</span>`, 'pick row')}${k === q.sets.length ? '<span class="ok on">✓</span>' : btn('go|wissel/' + i, 'Wissel', 'swap', `aria-label="${esc(e.n)} wisselen"`)}</div>`; }).join('')}
     <details data-d="add"><summary class="link">Oefening erbij</summary>${S.ex.filter(e => !e.off && !a.plan.some(q => q.ex === e.id)).map(e => btn('addEx|' + e.id, `<span>${esc(e.n)}</span><span class="mute small">${R.GROUPS[e.g][0]}</span>`, 'line')).join('')}</details>
     ${d ? btn('stopTraining', 'Stop en afronden') : btn('cancelTraining', 'Training weggooien', 'link red')}${d === t && t ? cta('Stop en afronden', 'stopTraining') : t ? cta(d ? 'Volgende oefening' : 'Begin', 'nextEx') : ''}`;
   },
   oef(i) {
     const q = S.active?.plan[i]; if (!q) return V.training();
-    const e = ex(q.ex), n = R.next(S, e), l = n.last, alts = S.ex.filter(x => x.g === e.g && !x.off && !S.active.plan.some(p => p.ex === x.id));
+    const e = ex(q.ex), n = R.next(S, e), l = n.last;
     const tip = n.up ? `Alles gehaald. Probeer ${nl(n.kg)} kg.` : R.stuck(S, e.id) ? 'Drie keer geen vooruitgang. Ga 10% lichter en bouw weer op, of wissel de oefening.' : !l && !n.own ? (e.inc ? 'Eerste keer. Kies een gewicht waarbij je er nog 3 over hebt.' : 'Eerste keer. Rustig en netjes.') : n.own ? 'Dit gewicht heb je zelf ingesteld.' : 'Probeer een herhaling meer dan vorige keer.';
-    return `<div class="row">${back('training', 'Overzicht')}${clock(S.active.start)}</div><div class="row"><h1>${esc(e.n)}</h1>${rest()}</div>
+    return `<div class="row">${back('training', 'Overzicht')}${clock(S.active.start)}</div><div class="row"><h1>${esc(e.n)}</h1>${rest()}</div>${help(e)}
     ${l ? `<p class="mute">Vorige keer (${dag(l.date)}): ${setsText(e, l.sets)}</p>` : ''}<p>${tip}</p>
     <div class="set head mute small"><span></span><span>${e.inc ? 'kg' + esc(unit(e)) : ''}</span><span>herhalingen</span><span>klaar</span></div>
     ${q.sets.map((s, j) => `<div class="set"><span>Set ${j + 1}</span>${e.inc ? stepper(`set.${i}.${j}.kg`, s.kg, e.inc, `Kilo set ${j + 1}`) : '<span class="mute small">Eigen gewicht</span>'}${stepper(`set.${i}.${j}.r`, s.r, 1, `Herhalingen set ${j + 1}`)}${btn(`tick|${i}|${j}`, '✓', 'ok' + (s.ok ? ' on' : ''), `aria-pressed="${s.ok}" aria-label="Set ${j + 1} klaar"`)}</div>`).join('')}
-    <div class="chips" style="margin-top:20px">${btn(`sets|${i}|1`, 'Set erbij', '')}${q.sets.length > 1 ? btn(`sets|${i}|-1`, 'Set minder', '') : ''}${alts.map(x => btn(`swap|${i}|${x.id}`, 'Wissel: ' + esc(x.n), '')).join('')}${btn('dropEx|' + i, 'Vandaag niet', '')}</div>
+    <div class="chips" style="margin-top:20px">${btn(`sets|${i}|1`, 'Set erbij', '')}${q.sets.length > 1 ? btn(`sets|${i}|-1`, 'Set minder', '') : ''}${btn('go|wissel/' + i, 'Andere oefening', '')}${btn('dropEx|' + i, 'Vandaag niet', '')}</div>
     ${q.sets.every(s => s.ok) ? cta('Volgende', 'nextEx') : cta('Set klaar', `tick|${i}|${q.sets.findIndex(s => !s.ok)}`)}`;
+  },
+  wissel(k) {
+    const pre = k?.[0] === 'p', plan = pre ? preview() : S.active?.plan, i = pre ? plan.findIndex(q => q.ex === k.slice(1)) : +k, q = plan?.[i]; if (!q) return pre ? V.sport() : V.training();
+    const e = ex(q.ex), a = R.swaps(S, q.ex, plan.map(p => p.ex)), row = x => { const n = R.next(S, x); return btn(pre ? `preswap|${q.from || q.ex}|${x.id}` : `swap|${i}|${x.id}`, `${figure(x.id, 1, still)}<span>${esc(x.n)}<br><span class="mute small">${n.last ? kgText(x, n.kg) : x.inc ? 'Nog niet gedaan' : 'Eigen gewicht'}</span></span>`, 'line alt'); };
+    return `${back(pre ? 'sport' : 'oef/' + i)}<h1>Wissel ${esc(e.n)}</h1><p class="mute">${pre || !q.sets.some(s => s.ok) ? 'Tik aan wat je liever doet.' : 'Je gedane sets blijven staan. De rest doe je met de nieuwe oefening.'}</p>
+    ${a.same.length ? `<h2>Zelfde beweging</h2>${a.same.map(row).join('')}` : ''}${a.group.length ? `<h2>Zelfde spiergroep, andere beweging</h2>${a.group.map(row).join('')}` : ''}${a.same.length + a.group.length ? '' : '<p>Alles voor deze spiergroep staat al in je training.</p>'}`;
   },
   klaar() {
     const a = S.active; if (!a) return V['']();
@@ -105,16 +131,18 @@ const V = {
     <p class="mute small">Wat je niet deed, blijft openstaan voor de volgende keer.</p>${cta('Opslaan', 'finish')}`;
   },
   gewichten() {
-    return `<h1>Mijn gewichten</h1><p class="mute">Dit staat klaar voor je volgende training.</p>${Object.entries(R.GROUPS).map(([g, [n]]) => { const L = S.ex.filter(e => e.g === g && !e.off); return L.length ? `<h2>${n}</h2>${L.map(e => { const x = R.next(S, e); return btn('go|ex/' + e.id, `<span>${esc(e.n)}<br><span class="mute small">${x.last ? `${dag(x.last.date)}: ${setsText(e, x.last.sets)}` : 'Nog niet gedaan'}</span></span><span class="kg">${kgText(e, x.kg)}${x.up ? '<br><span class="small" style="color:var(--green)">zwaarder</span>' : e.inc && e.unit ? `<br><span class="mute small" style="font-weight:400">${esc(e.unit)}</span>` : ''}</span>`, 'line'); }).join('')}` : ''; }).join('')}
+    return `<h1>Mijn gewichten</h1><p class="mute">Dit staat klaar voor je volgende training.</p>${Object.entries(R.GROUPS).map(([g, [n]]) => { const L = S.ex.filter(e => e.g === g && !e.off && (!e.alt || S.kg[e.id] || R.history(S, e.id).length)); return L.length ? `<h2>${n}</h2>${L.map(e => { const x = R.next(S, e); return btn('go|ex/' + e.id, `<span>${esc(e.n)}<br><span class="mute small">${x.last ? `${dag(x.last.date)}: ${setsText(e, x.last.sets)}` : 'Nog niet gedaan'}</span></span><span class="kg">${kgText(e, x.kg)}${x.up ? '<br><span class="small" style="color:var(--green)">zwaarder</span>' : e.inc && e.unit ? `<br><span class="mute small" style="font-weight:400">${esc(e.unit)}</span>` : ''}</span>`, 'line'); }).join('')}` : ''; }).join('')}
+    <details><summary>Alle wisseloefeningen</summary>${S.ex.filter(e => e.alt && !e.off).map(e => btn('go|ex/' + e.id, `<span>${esc(e.n)}</span><span class="mute small">${R.GROUPS[e.g][0]}</span>`, 'line')).join('')}</details>
     ${S.ex.some(e => e.off) ? `<h2>Uitgezet</h2>${S.ex.filter(e => e.off).map(e => btn('go|ex/' + e.id, `<span>${esc(e.n)}</span><span class="mute small">bekijken</span>`, 'line')).join('')}` : ''}${btn('go|nieuw', 'Oefening toevoegen')}${nav('gewichten')}`;
   },
   ex(id) {
     const e = ex(id); if (!e) return V.gewichten();
     const h = R.history(S, id), x = R.next(S, e), best = h.reduce((a, b) => !a || b.v > a.v ? b : a, null);
-    return `${back('gewichten')}<h1>${esc(e.n)}</h1><p class="mute">${R.GROUPS[e.g][0]}, ${e.lo}–${e.hi} herhalingen</p>
+    return `${back('gewichten')}<h1>${esc(e.n)}</h1><p class="mute">${R.GROUPS[e.g][0]}, ${e.lo}–${e.hi} herhalingen</p>${help(e)}
     ${e.inc ? `<h2>Volgende keer</h2><div class="two">${stepper('kg.' + id, x.kg, e.inc, 'Gewicht')}<span class="mute" style="align-self:center">kg${esc(unit(e))}</span></div><p class="small">${x.up ? 'Vorige keer haalde je alles, dus dit is een stap zwaarder.' : 'Pas aan als je een ander gewicht wilt klaarzetten.'}</p>` : ''}
     ${best && e.inc ? `<h2>Beste set</h2><p>${nl(best.best.kg)} kg × ${best.best.r} op ${dag(best.date)}</p>` : ''}${e.inc && h.length > 1 ? `<h2>Geschatte maximale kracht</h2>${chart(h.slice(-12))}` : ''}
     ${h.length ? `<h2>Alles wat je deed</h2><table><tr><th>Datum</th><th>Sets</th></tr>${[...h].reverse().slice(0, 40).map(r => `<tr><td>${dag(r.date)}</td><td>${setsText(e, r.sets)}</td></tr>`).join('')}</table>` : ''}
+    ${e.off ? '' : e.alt ? btn('altEx|' + id, 'In mijn schema opnemen') + '<p class="mute small">Nu komt deze alleen voor als je ernaar wisselt.</p>' : btn('altEx|' + id, 'Alleen gebruiken om te wisselen')}
     ${btn('offEx|' + id, e.off ? 'Oefening weer gebruiken' : 'Oefening uitzetten')}`;
   },
   nieuw() {
@@ -224,7 +252,7 @@ const A = {
   commute() { const l = commute(); if (l) S.log = S.log.filter(x => x !== l); else add({ kind: 'Fietsen', min: 60, commute: true }); redraw(); },
   kind(v) { S.prefs.kind = v; redraw(); }, min(v) { S.prefs.min = +v; redraw(); }, focus(v) { S.prefs.focus = v; redraw(); }, feel(v) { act.feel = act.feel === v ? '' : v; redraw(); },
   skip(v) { const s = S.prefs.skip; S.prefs.skip = s.includes(v) ? s.filter(x => x !== v) : [...s, v]; opened.skip = true; redraw(); },
-  start() { S.active = { date: today(), start: Date.now(), plan: R.buildPlan(S, today(), S.prefs), rest: 0, note: '' }; go('training'); },
+  start() { S.active = { date: today(), start: Date.now(), plan: preview().map(({ from, ...q }) => q), rest: 0, note: '' }; swapped = {}; go('training'); },
   cancelTraining() { if (confirm('Deze training weggooien?')) { S.active = null; go('sport'); } },
   nextEx() { const i = S.active.plan.findIndex(q => q.sets.some(s => !s.ok)); i < 0 ? A.stopTraining() : go('oef/' + i); },
   stopTraining() { S.active.min = since(S.active.start); go('klaar'); },
@@ -234,7 +262,7 @@ const A = {
     s.ok = !s.ok; S.active.rest = s.ok ? Date.now() + (e.cost > 2.5 ? 120 : 75) * 1000 : 0; delete S.active.min; redraw();
   },
   sets(i, n) { const s = S.active.plan[i].sets; if (+n > 0) s.push({ ...s.at(-1), ok: false }); else if (s.length > 1) s.pop(); redraw(); },
-  swap(i, id) { const q = S.active.plan[i], done = q.sets.filter(s => s.ok); const it = R.planItem(S, ex(id), Math.max(1, q.sets.length - done.length)); if (done.length) { q.sets = done; S.active.plan.splice(+i + 1, 0, it); go('oef/' + (+i + 1)); } else { S.active.plan[i] = it; render(); } },
+  swap(i, id) { const q = S.active.plan[i], done = q.sets.filter(s => s.ok); const it = R.planItem(S, ex(id), Math.max(1, q.sets.length - done.length)); if (done.length) { q.sets = done; S.active.plan.splice(+i + 1, 0, it); go('oef/' + (+i + 1)); } else { S.active.plan[i] = it; go('oef/' + i); } },
   addEx(id) { S.active.plan.push(R.planItem(S, ex(id), 2)); go('oef/' + (S.active.plan.length - 1)); },
   dropEx(i) { const q = S.active.plan[i], done = q.sets.filter(s => s.ok); if (done.length) q.sets = done; else S.active.plan.splice(i, 1); go('training'); },
   finish() {
@@ -243,6 +271,9 @@ const A = {
   },
   saveAct() { const a = act; if (!a.min) return toast('Vul de tijd in'); add({ kind: a.k, name: a.k === 'Anders' ? a.name.trim() : '', min: a.min, km: a.km, feel: a.feel, note: a.note.trim() }); act = null; toast('Opgeslagen'); go(''); },
   delLog(id) { if (confirm('Dit verwijderen uit je logboek?')) { S.log = S.log.filter(l => l.id !== id); go(''); } },
+  heat(v) { S.prefs.heat = v; redraw(); }, day(d) { picked = picked === d ? null : d; redraw(); },
+  preswap(a, b) { if (a === b) delete swapped[a]; else swapped[a] = b; go('sport'); },
+  altEx(id) { const e = ex(id); if (e.alt) delete e.alt; else e.alt = true; redraw(); },
   offEx(id) { const e = ex(id); e.off = !e.off; go('gewichten'); },
   saveEx() {
     const n = val('nn'), lo = num(val('nl')), hi = num(val('nh')), inc = num(val('ni')); if (!n) return toast('Geef de oefening een naam');

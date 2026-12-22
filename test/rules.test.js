@@ -1,3 +1,4 @@
+import { IDS, figure, cue } from '../app/figures.js';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as R from '../app/rules.js';
 const D = '2027-01-04'; // maandag
@@ -63,3 +64,18 @@ test('tijd per nummer past altijd in de sessie', () => {
   const r = R.splitMin({ a: 9e4, b: 9e4, c: 9e4, d: 9e4 }, 6); assert.equal(Object.values(r).reduce((x, y) => x + y), 6); assert.deepEqual(R.splitMin({}, 5), {});
 });
 test('totale tijd per nummer en per niveau', () => { const log = [{ date: '2027-01-01', songs: [{ s: 'a', lv: 1, min: 10 }, { s: 'b', lv: 3, min: 4 }] }, { date: D, songs: [{ s: 'a', lv: 2, min: 5 }, { s: 'a', r: 2 }] }, { date: D }]; assert.deepEqual(R.songTime(log, 'a'), { min: 15, by: { 1: 10, 2: 5 } }); assert.equal(R.songTime(log, 'a', D).min, 5); });
+
+test('elke oefening heeft een tekening, uitleg en meestal een wissel', () => {
+  for (const e of R.EXERCISES) { assert.ok(IDS.includes(e.id), e.id); assert.ok(cue(e.id)); assert.ok(!/NaN|undefined/.test(figure(e.id)), e.id); const s = R.swaps(st(), e.id); assert.ok(s.same.length + s.group.length, e.id); assert.ok([...s.same, ...s.group].every(x => x.g === e.g && x.id !== e.id)); }
+  assert.equal(new Set(R.EXERCISES.map(e => e.id)).size, IDS.length); assert.ok(!R.swaps(st(), 'bench', ['pushup']).same.some(e => e.id === 'pushup')); assert.equal(R.swaps(st(), 'biceps').group.length, 0);
+});
+test('nieuwe oefeningen erbij laat bestaande gegevens gelijk en verandert het schema niet', () => {
+  const s = st(); s.ex = s.ex.filter(e => !e.alt); s.ex[0].n = 'Mijn naam'; s.ex[1].off = true; const o = structuredClone(s), n = R.addNew(s);
+  assert.deepEqual(s, o); assert.deepEqual(n.ex.slice(0, o.ex.length), o.ex); assert.equal(n.ex.length, R.EXERCISES.length); assert.equal(R.addNew(n), n);
+  for (const min of [20, 30, 45, 60]) { const p = { min, focus: 'Alles', skip: [] }; assert.deepEqual(R.buildPlan(n, D, p), R.buildPlan(o, D, p)); }
+});
+test('overzicht en reeksen', () => {
+  const l = (date, kind, min, x = {}) => ({ date, kind, min, ...x }), L = [l('2027-01-01', 'Trekzak', 20), l('2027-01-02', 'Fietsen', 60, { commute: true }), l('2027-01-03', 'Kracht', 48), l('2027-01-03', 'Trekzak', 27)], m = R.dayMap(L);
+  assert.deepEqual(Object.values(m).map(x => x.lv), [2, 1, 4]); assert.equal(m['2027-01-02'].min, 60); assert.deepEqual(Object.keys(R.dayMap(L, 'Trekzak')), ['2027-01-01', '2027-01-03']);
+  assert.deepEqual(R.streaks(m, '2027-01-04'), { now: 3, best: 3, month: 3 }); assert.equal(R.streaks(m, '2027-01-05').now, 0); assert.deepEqual(R.streaks({}, D), { now: 0, best: 0, month: 0 });
+});

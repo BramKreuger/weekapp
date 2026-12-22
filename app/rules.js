@@ -30,7 +30,32 @@ export const EXERCISES = [
   E('pallof', 'Pallof press', 'romp', 10, 12, 1.25, 1.5, 'per kant'),
   E('triceps', 'Cable triceps pushdown', 'armen', 10, 15, 2.5, 2),
   E('biceps', 'Dumbbell biceps curl', 'armen', 10, 15, 1, 2, 'per hand'),
+  // Alleen om naar te wisselen, tot je ze zelf in je schema zet.
+  ...[
+    E('chestm', 'Chest press machine', 'borst', 8, 12, 5, 2.75), E('idb', 'Incline dumbbell press', 'borst', 8, 12, 2, 2.75, 'per hand'), E('pushup', 'Push-up', 'borst', 8, 15, 0, 2.75),
+    E('crow', 'Seated cable row', 'rug', 8, 12, 5, 2.75), E('dbrow', 'Dumbbell row', 'rug', 8, 12, 2, 2.75, 'per hand'), E('closelat', 'Lat pulldown, smalle greep', 'rug', 8, 12, 5, 2.75), E('pullup', 'Pull-up', 'rug', 4, 10, 0, 2.75),
+    E('dbpress', 'Dumbbell shoulder press', 'schouders', 8, 12, 2, 2.75, 'per hand'), E('spm', 'Shoulder press machine', 'schouders', 8, 12, 5, 2.75), E('dblat', 'Dumbbell lateral raise', 'schouders', 12, 15, 1, 2, 'per hand'),
+    E('face', 'Face pull', 'schouders', 12, 15, 2.5, 2), E('rearfly', 'Dumbbell reverse fly', 'schouders', 12, 15, 1, 2, 'per hand'),
+    E('goblet', 'Goblet squat', 'benen', 8, 12, 2, 2.75), E('split', 'Split squat', 'benen', 8, 12, 2, 2.75, 'per hand'), E('ext', 'Leg extension', 'benen', 10, 15, 5, 2),
+    E('bridge', 'Glute bridge', 'heup', 12, 20, 0, 2), E('rdl', 'Romanian deadlift', 'heup', 8, 12, 2, 2.75, 'per hand'), E('backext', 'Back extension', 'heup', 10, 15, 0, 2), E('lcurl', 'Lying leg curl', 'heup', 10, 15, 5, 2),
+    E('lpcalf', 'Kuiten op de leg press', 'kuiten', 12, 15, 10, 2), E('onecalf', 'Calf raise op één been', 'kuiten', 10, 15, 2, 2, 'in je hand'),
+    E('birddog', 'Bird dog', 'romp', 8, 10, 0, 1.5, 'per kant'), E('woodchop', 'Cable woodchop', 'romp', 10, 12, 1.25, 1.5, 'per kant'),
+    E('ohtri', 'Overhead triceps extension', 'armen', 10, 15, 2, 2), E('ccurl', 'Cable biceps curl', 'armen', 10, 15, 2.5, 2), E('hammer', 'Hammer curl', 'armen', 10, 15, 1, 2, 'per hand'),
+  ].map(e => ({ ...e, alt: true })),
 ];
+// Oefeningen in hetzelfde rijtje vragen ongeveer dezelfde beweging.
+const MOVES = ['bench incline chestm idb pushup', 'row crow dbrow', 'lat closelat pullup', 'landmine dbpress spm', 'lateral dblat', 'reverse face rearfly', 'press goblet', 'step split', 'ext', 'hip bridge', 'rdl backext', 'curl lcurl', 'calf lpcalf onecalf', 'scalf', 'bug birddog', 'pallof woodchop', 'triceps ohtri', 'biceps ccurl hammer'].map(x => x.split(' '));
+export function swaps(state, id, busy = []) {
+  const e = state.ex.find(x => x.id === id), m = MOVES.find(x => x.includes(id)) || [];
+  const L = state.ex.filter(x => x.g === e.g && x.id !== id && !x.off && !busy.includes(x.id)), known = x => history(state, x.id).length > 0;
+  const sort = a => a.sort((p, q) => known(q) - known(p));
+  // Bij armen is een andere beweging ook een andere spier.
+  return { same: sort(L.filter(x => m.includes(x.id))), group: sort(L.filter(x => !m.includes(x.id) && (e.g !== 'armen' || !m.length))) };
+}
+// Nieuwe oefeningen erbij zetten zonder iets van jou te wijzigen.
+export function addNew(state) {
+  const miss = EXERCISES.filter(e => !state.ex.some(x => x.id === e.id)); return miss.length ? { ...state, ex: [...state.ex, ...structuredClone(miss)] } : state;
+}
 
 /* Datums: overal 'JJJJ-MM-DD' in lokale tijd */
 export const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -55,6 +80,20 @@ export function weekStats(state, day) {
     visits: log.filter(isVisit).length, min: sum(log.filter(isVisit)),
     tzDays: new Set(tz.map(l => l.date)).size, tzMin: sum(tz), bike: sum(log.filter(l => l.kind === 'Fietsen')),
   };
+}
+
+/* Overzicht per dag. Woon-werk is een lichte dag, anders kleurt fietsen alles vol. */
+export function dayMap(log, what = 'Alles') {
+  const m = {};
+  for (const l of log) { const t = l.kind === 'Trekzak'; if ((what === 'Sport' && t) || (what === 'Trekzak' && !t)) continue; (m[l.date] ??= { min: 0, w: 0 }).min += l.min; m[l.date].w += l.commute ? Math.min(10, l.min) : l.min; }
+  for (const d of Object.values(m)) d.lv = d.w <= 0 ? 0 : d.w < 15 ? 1 : d.w < 30 ? 2 : d.w < 60 ? 3 : 4;
+  return m;
+}
+// Vandaag telt pas als er iets staat; nog niets gedaan breekt je reeks niet.
+export function streaks(map, day) {
+  const D = Object.keys(map).filter(d => map[d].lv && d <= day).sort(); let run = 0, best = 0, prev = null;
+  for (const d of D) { run = prev && diff(d, prev) === 1 ? run + 1 : 1; best = Math.max(best, run); prev = d; }
+  return { now: prev && diff(day, prev) <= 1 ? run : 0, best, month: D.filter(d => diff(day, d) < 30).length };
 }
 
 /* Gewichten */
@@ -104,7 +143,7 @@ export function buildPlan(state, day, { min, focus, skip }) {
   let budget = min - warmup(min);
   for (;;) {
     const c = allowed.map(g => {
-      const ex = state.ex.filter(e => e.g === g && !e.off && !p.some(q => q.ex === e.id))
+      const ex = state.ex.filter(e => e.g === g && !e.off && !e.alt && !p.some(q => q.ex === e.id))
         .sort((a, b) => week.used.includes(a.id) - week.used.includes(b.id) || seen(a.id) - seen(b.id))[0];
       if (!ex) return null;
       const need = extra ? (add[g] ? 0 : 2) : left(g);
