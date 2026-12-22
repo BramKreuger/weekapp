@@ -137,47 +137,45 @@ export function runStep(log) {
   };
 }
 
-/* Trekzak: klassieke Anki-aanpak. i = tussentijd in dagen, e = groeifactor. */
+/* Trekzak: jij kiest wat je speelt, dit geeft alleen een voorstel. i = tussentijd in dagen, e = groeifactor. */
 export const uid = () => Math.random().toString(36).slice(2, 10);
-export const newCard = (n, due, all = false) => ({ id: uid(), n, i: 0, e: 2.2, due, last: null, all });
-export const newSong = (n, url, due, on = true) => ({ id: uid(), n, url, on, cards: [newCard('Melodie rechts', due), newCard('Bas links', due), newCard('Samen spelen', due, true)] });
-export const locked = (s, c) => c.all && !c.last && !c.i && s.cards.some(x => !x.all && x.i < 3);
-export const open = s => s.cards.filter(c => !locked(s, c));
-export function level(s) {
-  if (!s.cards.length) return 'Nieuw';
-  const m = Math.min(...s.cards.map(c => c.i));
-  return m >= 21 ? 'Automatisch' : m >= 10 ? 'Bijna automatisch' : m >= 4 ? 'Basis beheerst' : s.cards.some(c => c.i || c.last) ? 'Aan het leren' : 'Nieuw';
+export const LEVELS = { 1: ['Begrijpen', 'Je weet wat er moet gebeuren'], 2: ['Langzaam', 'Met twee handen, stoppen mag'], 3: ['Vloeiend', 'Met bladmuziek of video, heel weinig fouten'], 4: ['Uit je hoofd', 'Zonder hulp'] };
+export const newSong = (n, url, due, on = true) => ({ id: uid(), n, url, on, lv: 1, i: 0, e: 2.2, due, last: null, note: '' });
+// r: 0 Lastig, 1 Ging wel, 2 Goed
+export function rateSong(s, r, day) {
+  const o = { ...s, last: day }, till = n => { o.i = Math.max(1, Math.min(s.lv === 3 ? 21 : 60, n)); o.due = addDays(day, o.i); return o; };
+  if (s.lv <= 2) return till(r === 2 ? 2 : 1);
+  if (r === 0) { o.e = Math.max(1.4, s.e - .2); return till(Math.round(s.i * .3)); }
+  if (!s.i || !s.last) return till(Math.max(s.i, [0, 2, 4][r]));
+  // Speelde je het lang voor de voorgestelde dag, dan groeit de tussentijd niet mee.
+  if (r === 1 || diff(day, s.last) < s.i / 2) return s.last === day ? o : till(s.i);
+  return till(Math.max(s.i + 1, Math.round(s.i * s.e)));
 }
-// Uitkomst van knop r (0 Opnieuw, 1 Lastig, 2 Goed, 3 Makkelijk). mode: 'due', 'extra' of 'again'.
-export function rate(c, r, day, mode = 'due') {
-  const o = { ...c, last: day }, till = n => { o.i = Math.min(60, n); o.due = addDays(day, o.i); return o; };
-  if (mode === 'again') return { ...o, due: addDays(day, 1) };
-  if (r === 0) { o.e = Math.max(1.4, c.e - .2); o.i = c.i ? Math.max(1, Math.round(c.i * .3)) : 0; o.due = addDays(day, 1); return o; }
-  if (mode === 'extra') { if (r > 1) return o; o.e = Math.max(1.4, c.e - .1); o.due = addDays(day, 1); o.i = Math.max(1, Math.round(c.i * .6)); return o; }
-  o.e = Math.max(1.4, Math.min(2.8, c.e + [0, -.1, 0, .1][r]));
-  if (!c.i) return till([0, 1, 2, 4][r]);
-  const good = Math.max(c.i + 1, Math.round(c.i * c.e));
-  return till([0, Math.max(1, Math.round(c.i * 1.2)), good, Math.max(good + 1, Math.round(c.i * c.e * 1.3))][r]);
+export function setLevel(s, lv, day) {
+  const o = { ...s, lv }; if (lv <= 2 && o.i > 2) { o.i = 2; if (o.due > addDays(day, 2)) o.due = addDays(day, 2); } return o;
 }
-export const dueCards = (songs, day) => songs.filter(s => s.on).flatMap(s => open(s).filter(c => c.due <= day).map(c => ({ s: s.id, c: c.id, mode: 'due', card: c })));
-export function makeQueue(songs, day, min) {
-  const n = { 5: 2, 15: 5, 25: 8 }[min] || 5, d = dueCards(songs, day), late = c => (diff(day, c.due) + 1) / c.i;
-  const isNew = c => !c.i && !c.last;
-  const started = songs.flatMap(s => s.cards).filter(c => c.last === day && c.first === day).length;
-  const old = d.filter(x => !isNew(x.card)).sort((a, b) => (b.card.i ? late(b.card) : 9) - (a.card.i ? late(a.card) : 9));
-  const neu = d.filter(x => isNew(x.card)).slice(0, Math.max(0, 2 - started));
-  let l = [...old.slice(0, n - (neu.length ? 1 : 0)), ...neu].slice(0, n);
-  // Tijd over: zwakste stukjes erbij, eerst wat je vandaag nog niet speelde.
-  if (l.length < n) l = l.concat(songs.filter(s => s.on).flatMap(s => open(s).filter(c => c.due > day)
-    .map(c => ({ s: s.id, c: c.id, mode: 'extra', card: c })))
-    .sort((a, b) => (a.card.last === day) - (b.card.last === day) || a.card.i - b.card.i || (a.card.last || '').localeCompare(b.card.last || '')).slice(0, n - l.length));
-  const out = [], cnt = s => l.filter(x => x.s === s).length;
-  while (l.length) { // nummers afwisselen
-    let c = l.filter(x => x.s !== out.at(-1)?.s); if (!c.length) c = l;
-    const m = Math.max(...c.map(x => cnt(x.s))), v = l.length <= 2 * m ? c.find(x => cnt(x.s) === m) : c[0];
-    l.splice(l.indexOf(v), 1); out.push(v);
-  }
-  return out.map(({ s, c, mode }) => ({ s, c, mode }));
+// Hooguit twee voorstellen: iets om te leren en iets om bij te houden.
+export function suggest(songs, day) {
+  const late = s => (diff(day, s.due) + 1) / Math.max(1, s.i), d = songs.filter(s => s.on && s.last !== day && s.due <= day);
+  const learn = d.filter(s => s.lv <= 2).sort((a, b) => (a.last || '9').localeCompare(b.last || '9')), hold = d.filter(s => s.lv > 2).sort((a, b) => late(b) - late(a));
+  return [learn.shift(), hold.shift(), ...learn, ...hold].filter(Boolean).slice(0, 2);
+}
+export function why(s, day) {
+  const n = s.last ? diff(day, s.last) : null;
+  return n === null ? (s.lv <= 2 ? 'aan het leren' : 'bijhouden') : n === 0 ? 'vandaag gespeeld' : n === 1 ? 'gisteren gespeeld' : `${n} dagen geleden`;
+}
+// Eerdere versies deelden een nummer op in kaarten per hand. Zet die om naar een nummer met een niveau.
+export function migrate(state) {
+  if (!state.songs.some(s => s.cards)) return state;
+  const auto = ['Melodie rechts', 'Bas links', 'Samen spelen', 'Hele nummer'];
+  const songs = state.songs.map(({ cards, ...s }) => {
+    if (!cards) return s;
+    const own = cards.filter(c => !auto.includes(c.n)).map(c => c.n), whole = cards.length > 0 && cards.every(c => c.n === 'Hele nummer');
+    const i = cards.length ? Math.min(...cards.map(c => c.i || 0)) : 0, last = cards.map(c => c.last).filter(Boolean).sort().at(-1) || null;
+    const due = cards.map(c => c.due).filter(Boolean).sort()[0] || last || '2026-12-22';
+    return { ...s, lv: whole ? 3 : 1, i: whole ? Math.min(i, 21) : Math.min(i, 2), e: 2.2, due, last, note: own.join(', ') };
+  });
+  return { ...state, songs, tz: null };
 }
 export function findSongs(text, songs) {
   const key = n => n.toLowerCase().replace(/\bin\b|[^\p{L}\p{N}]/gu, '');
@@ -187,9 +185,9 @@ export function findSongs(text, songs) {
   const items = w.length ? w.map(l => ({ n: l.replace(re, '').replace(/[:\s\-–<>]+$/, '') || (L[L.indexOf(l) - 1] || '').replace(/[:\s]+$/, ''), url: l.match(re)[0] })) : L.slice(0, 10).map(n => ({ n, url: '' }));
   return items.map(f => { const n = (f.n || 'Naamloos').slice(0, 80); return { n, url: f.url, dup: songs.some(s => key(s.n) === key(n) || (f.url && s.url === f.url)) }; });
 }
-export const emptyState = () => ({ v: 1, ex: structuredClone(EXERCISES), kg: {}, log: [], songs: [], active: null, tz: null, prefs: { min: 30, focus: 'Alles', skip: [], tz: 15 } });
+export const emptyState = () => ({ v: 1, ex: structuredClone(EXERCISES), kg: {}, log: [], songs: [], active: null, tz: null, prefs: { min: 30, focus: 'Alles', skip: [] } });
 export function valid(s) {
   return !!s && s.v === 1 && ['ex', 'log', 'songs'].every(k => Array.isArray(s[k])) && s.prefs && typeof s.kg === 'object'
     && s.ex.every(e => e.id && GROUPS[e.g] && e.cost > 0) && s.log.every(l => /^\d{4}-\d\d-\d\d$/.test(l.date) && l.kind && Number.isFinite(l.min))
-    && s.songs.every(x => x.id && Array.isArray(x.cards));
+    && s.songs.every(x => x.id && (Array.isArray(x.cards) || LEVELS[x.lv]));
 }

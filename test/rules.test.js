@@ -31,18 +31,25 @@ test('gewicht: herhaling erbij, dan zwaarder, eigen gewicht wint', () => {
 test('eigen gewicht gaat nooit omhoog in kilo', () => { const s = st(), b = s.ex.find(e => e.id === 'bug'); sess(s, D, 'bug', 0, [10, 10]); assert.deepEqual([R.next(s, b).kg, R.next(s, b).up], [0, false]); });
 test('stilstand na drie keer', () => { const s = st(); for (let i = 0; i < 4; i++) sess(s, R.addDays(D, i * 3), 'row', 40, [10]); assert.ok(R.stuck(s, 'row')); sess(s, '2027-01-20', 'row', 40, [12]); assert.ok(!R.stuck(s, 'row')); });
 test('hardloopstappen', () => { const l = (f, i) => ({ date: R.addDays(D, i), kind: 'Hardlopen', min: 25, feel: f }); assert.equal(R.runStep([]).min, 22); assert.equal(R.runStep([l('Licht', 0)]).min, 25); assert.equal(R.runStep([l('Goed', 0), l('Goed', 2)]).min, 25); assert.equal(R.runStep([l('Zwaar', 0)]).min, 22); assert.equal(R.runStep(Array.from({ length: 20 }, (_, i) => l('Licht', i))).min, 25); });
-test('tussentijden groeien rustig', () => { let c = R.newCard('x', D), d = D, g = []; for (let i = 0; i < 6; i++) { c = R.rate(c, 2, d); g.push(c.i); d = c.due; } assert.deepEqual(g, [2, 4, 9, 20, 44, 60]); });
-test('opnieuw, nogmaals en extra', () => {
-  const c = { ...R.newCard('x', D), i: 20, last: D }; const a = R.rate(c, 0, D); assert.equal(a.i, 6); assert.equal(a.due, '2027-01-05');
-  assert.equal(R.rate(a, 3, D, 'again').i, 6); assert.equal(R.rate({ ...c, due: '2027-01-20' }, 2, D, 'extra').due, '2027-01-20'); assert.equal(R.rate({ ...c, due: '2027-01-20' }, 1, D, 'extra').due, '2027-01-05');
+const song = (o = {}) => ({ ...R.newSong('A', '', D), ...o });
+test('leren komt vaak terug, bijhouden groeit rustig', () => {
+  let s = song(); assert.equal(R.rateSong(s, 2, D).i, 2); assert.equal(R.rateSong(s, 0, D).i, 1);
+  s = song({ lv: 4 }); let d = D, g = []; for (let i = 0; i < 6; i++) { s = R.rateSong(s, 2, d); g.push(s.i); d = s.due; } assert.deepEqual(g, [4, 9, 20, 44, 60, 60]);
+  s = song({ lv: 3, i: 20, last: '2026-12-15' }); assert.equal(R.rateSong(s, 2, D).i, 21); assert.equal(R.rateSong(s, 0, D).i, 6);
 });
-test('samen spelen komt vrij en blijft vrij', () => { const s = R.newSong('A', '', D); assert.equal(R.open(s).length, 2); s.cards[0].i = s.cards[1].i = 4; assert.equal(R.open(s).length, 3); s.cards[2].last = D; s.cards[0].i = 1; assert.equal(R.open(s).length, 3); });
-test('60 dagen oefenen: altijd een volle sessie, hooguit 2 nieuw', () => {
-  const songs = Array.from({ length: 5 }, (_, i) => R.newSong('N' + i, '', D));
-  for (let k = 0; k < 60; k++) { const day = R.addDays(D, k), q = R.makeQueue(songs, day, 15); if (k > 3) assert.equal(q.length, 5, 'dag ' + k);
-    const get = x => songs.find(s => s.id === x.s).cards; assert.ok(q.filter(x => !get(x).find(c => c.id === x.c).last).length <= 2);
-    for (const x of q) { const L = get(x), i = L.findIndex(c => c.id === x.c); L[i] = { ...R.rate(L[i], 2, day, x.mode), first: L[i].first || day }; } }
-  assert.ok(songs.every(s => s.cards.every(c => c.i >= 9)));
+test('vaker spelen dan voorgesteld blaast de tussentijd niet op', () => {
+  let s = song({ lv: 4, i: 20, last: D, due: R.addDays(D, 20) }); for (let k = 1; k < 6; k++) s = R.rateSong(s, 2, R.addDays(D, k)); assert.equal(s.i, 20); assert.equal(s.due, R.addDays(D, 25));
+  const x = R.rateSong(s, 2, s.last); assert.equal(x.due, s.due); assert.equal(R.rateSong(s, 0, s.last).due, R.addDays(s.last, 6));
+});
+test('voorstel: een om te leren, een om bij te houden, nooit wat je vandaag al speelde', () => {
+  const L = [song({ n: 'hold', lv: 4, i: 9 }), song({ n: 'learn', last: '2027-01-01' }), song({ n: 'nieuw' }), song({ n: 'later', on: false }), song({ n: 'net', last: D })];
+  assert.deepEqual(R.suggest(L, D).map(s => s.n), ['learn', 'hold']); assert.deepEqual(R.suggest([L[4]], D), []); assert.deepEqual(R.suggest(L.slice(1, 3), D).map(s => s.n), ['learn', 'nieuw']);
+});
+test('niveau omlaag laat een nummer weer vaker terugkomen', () => { const s = R.setLevel(song({ lv: 4, i: 30, due: '2027-02-01' }), 2, D); assert.deepEqual([s.lv, s.i, s.due], [2, 2, '2027-01-06']); assert.equal(R.setLevel(song({ lv: 3, i: 9 }), 4, D).i, 9); });
+test('oude kaarten worden nummers met een niveau, logboek blijft', () => {
+  const c = (n, i, last = null) => ({ id: R.uid(), n, i, e: 2, due: D, last }); const s = { ...st(), tz: { queue: [] }, log: [{ id: 'a', date: D, kind: 'Trekzak', min: 12 }], songs: [{ id: 'p', n: 'Pepijn', url: 'u', on: true, cards: [c('Hele nummer', 22, D)] }, { id: 'd', n: 'Sailor', url: '', on: false, cards: [c('Melodie rechts', 2, D), c('Bas links', 0), c('wissel van rij', 0), c('Samen spelen', 0)] }, { id: 'z', n: 'leeg', url: '', on: true, cards: [] }] };
+  assert.ok(R.valid(s)); const m = R.migrate(s); assert.ok(R.valid(m)); assert.equal(m.log.length, 1); assert.equal(m.tz, null);
+  assert.deepEqual(m.songs.map(x => [x.id, x.lv, x.i, x.last, x.note, x.on]), [['p', 3, 21, D, '', true], ['d', 1, 0, D, 'wissel van rij', false], ['z', 1, 0, null, '', true]]); assert.equal(R.migrate(m), m);
 });
 test('lesmail lezen', () => {
   const t = "Video's:\nDrunken Sailor (in Am) https://youtu.be/aaa\nDen tweerijer: https://youtu.be/bbb\n\nWals voor Petra\nhttps://www.youtube.com/watch?v=ccc\ngroet";
@@ -50,8 +57,3 @@ test('lesmail lezen', () => {
   assert.deepEqual(R.findSongs("Carré de l'Est", []).map(x => x.n), ["Carré de l'Est"]);
 });
 test('back-up controleren', () => { assert.ok(R.valid(JSON.parse(JSON.stringify(st())))); assert.ok(!R.valid({ v: 1 })); assert.ok(!R.valid(null)); });
-test('tweede sessie op dezelfde dag is ook vol en verschuift niets bij Goed', () => {
-  const songs = Array.from({ length: 3 }, (_, i) => ({ ...R.newSong('N' + i, '', D), cards: [R.newCard('a', D), R.newCard('b', D)].map(c => ({ ...c, i: 5 })) }));
-  const play = () => { const q = R.makeQueue(songs, D, 15); for (const x of q) { const L = songs.find(s => s.id === x.s).cards, i = L.findIndex(c => c.id === x.c); L[i] = R.rate(L[i], 2, D, x.mode); } return q; };
-  play(); play(); const before = JSON.stringify(songs), q = play(); assert.equal(q.length, 5); assert.equal(JSON.stringify(songs), before);
-});
