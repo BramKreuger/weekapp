@@ -5,3 +5,4 @@ Kleine web-app om sport en muziek oefenen per week bij te houden. Gegevens staan
 - `app/`: de app, zonder bouwstap
 - `npm test`: tests van de regels
 - Verhoog `VERSION` in `app/sw.js` bij elke wijziging
+- `docs/theorie.md`: principes en bronnen achter de regels
