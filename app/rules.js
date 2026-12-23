@@ -1,3 +1,4 @@
+/* weekapp-8 */
 // Alle regels van de app: geen scherm, geen opslag. Getest in test/rules.test.js.
 export const GROUPS = {
   borst: ['Borst', 5], rug: ['Rug', 6], schouders: ['Schouders', 5], benen: ['Bovenbenen', 4],
@@ -81,6 +82,8 @@ export function weekStats(state, day) {
     tzDays: new Set(tz.map(l => l.date)).size, tzMin: sum(tz), bike: sum(log.filter(l => l.kind === 'Fietsen')),
   };
 }
+
+export const lastWorkout = log => log.filter(l => l.sets?.length).sort(byDate).at(-1) || null;
 
 /* Overzicht per dag. Woon-werk is een lichte dag, anders kleurt fietsen alles vol. */
 export function dayMap(log, what = 'Alles') {

@@ -79,3 +79,9 @@ test('overzicht en reeksen', () => {
   assert.deepEqual(Object.values(m).map(x => x.lv), [2, 1, 4]); assert.equal(m['2027-01-02'].min, 60); assert.deepEqual(Object.keys(R.dayMap(L, 'Trekzak')), ['2027-01-01', '2027-01-03']);
   assert.deepEqual(R.streaks(m, '2027-01-04'), { now: 3, best: 3, month: 3 }); assert.equal(R.streaks(m, '2027-01-05').now, 0); assert.deepEqual(R.streaks({}, D), { now: 0, best: 0, month: 0 });
 });
+
+test('alle bestanden hebben hetzelfde versienummer', async () => {
+  const fs = await import('node:fs'), read = f => fs.readFileSync(new URL('../app/' + f, import.meta.url), 'utf8'), v = read('sw.js').match(/'(weekapp-\d+)'/)[1];
+  for (const f of ['app.js', 'rules.js', 'figures.js', 'sync.js', 'style.css']) assert.ok(read(f).startsWith(`/* ${v} */`), f);
+});
+test('vorige workout is de laatste met sets', () => { const L = [{ id: 1, date: '2027-01-02', sets: [{}] }, { id: 2, date: '2027-01-03', sets: [{}] }, { id: 3, date: '2027-01-04', kind: 'Trekzak' }, { id: 4, date: '2027-01-01', sets: [{}] }]; assert.equal(R.lastWorkout(L).id, 2); assert.equal(R.lastWorkout([]), null); assert.equal(L[0].id, 1); });

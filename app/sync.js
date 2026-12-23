@@ -1,3 +1,4 @@
+/* weekapp-8 */
 // Automatische kopie naar een privé-repository op GitHub. De sleutel blijft op dit toestel.
 import { valid, uid } from './rules.js';
 const CFG = 'weekapp-kopie', FILE = 'weekapp.json';

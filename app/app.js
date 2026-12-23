@@ -1,3 +1,4 @@
+/* weekapp-8 */
 import * as R from './rules.js';
 import { figure, cue } from './figures.js';
 import { createSync } from './sync.js';
@@ -8,6 +9,7 @@ const num = v => { const n = parseFloat(String(v).replace(',', '.')); return Num
 const today = () => R.ymd(new Date());
 const uur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} u${m % 60 ? ' ' + m % 60 : ''}`;
 const over = n => n <= 0 ? 'vandaag' : n === 1 ? 'morgen' : `over ${n} dagen`;
+const ago = d => { const n = R.diff(today(), d); return n <= 0 ? 'vandaag' : n === 1 ? 'gisteren' : n + ' dagen geleden'; };
 const fmt = (d, o) => R.parse(d).toLocaleDateString('nl-NL', o);
 const dag = d => fmt(d, { day: 'numeric', month: 'short' }).replace('.', '');
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -17,8 +19,11 @@ const fresh = s => { s = R.addNew(R.migrate(s)); if (s.tz && !s.tz.r) s.tz = nul
 let S = load();
 function load() {
   const raw = localStorage.getItem(KEY);
-  if (raw) { try { const s = JSON.parse(raw); if (R.valid(s)) return fresh(s); } catch { /* hieronder */ } localStorage.setItem(KEY + '-kapot', raw); }
-  return R.emptyState();
+  if (!raw) return R.emptyState();
+  let s = null; try { s = JSON.parse(raw); } catch { /* hieronder */ }
+  // Een fout in de app zelf stopt het laden hier. Zo wordt een goed logboek nooit vervangen door een leeg.
+  if (R.valid(s)) return fresh(s);
+  localStorage.setItem(KEY + '-kapot', raw); return R.emptyState();
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Opslaan lukt niet. Maak een back-up.'); } }
 addEventListener('storage', e => { if (e.key === KEY) { S = load(); render(); } });
@@ -48,6 +53,9 @@ const hms = t => { const s = Math.max(0, Math.floor((Date.now() - t) / 1000)), p
 const clock = t => `<span class="clock" data-t="${t}">${hms(t)}</span>`;
 const long = m => m > 150 ? '<p class="small">Timer laten doorlopen? Pas de tijd hier aan.</p>' : '';
 const unit = e => e.unit ? ' ' + e.unit : '';
+
+const groupsOf = l => [...new Set((l.sets || []).map(s => ex(s.ex)?.g).filter(Boolean))].map(g => R.GROUPS[g][0].toLowerCase()).join(', ');
+const lastBtn = () => { const l = R.lastWorkout(S.log); return l ? btn('go|log/' + l.id, `<span><b>Vorige workout</b><br><span class="mute small">${cap(ago(l.date))}, ${uur(l.min)}, ${new Set(l.sets.map(s => s.ex)).size} oefeningen</span></span><span aria-hidden="true">›</span>`, 'card row') : ''; };
 
 /* Schermen */
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -79,6 +87,7 @@ const V = {
     return `<div class="row"><h1>${title}</h1><span>${btn('week|-7', '‹', '', 'aria-label="Vorige week" style="width:44px;font-size:24px"')}${now ? '' : btn('week|7', '›', '', 'aria-label="Volgende week" style="width:44px;font-size:24px"')}</span></div>
     ${now ? heat() : ''}
     ${now && Y.status.warn ? btn('go|kopie', `<b>Je kopie heeft aandacht nodig</b><br><span class="small">${esc(Y.status.err || (Y.status.choice ? 'Kies welke gegevens je wilt houden.' : 'Er is al dagen geen kopie gemaakt.'))}</span>`, 'card') : now && !Y.status.on ? btn('go|kopie', '<b>Zet je automatische kopie aan</b><br><span class="mute small">Nu staat alles alleen op dit toestel</span>', 'card') : ''}
+    ${now ? lastBtn() : ''}
     ${now && S.active ? btn('go|training', `<span class="big">Ga verder met je training</span>${clock(S.active.start)}`, 'card row') : ''}
     ${now && S.tz ? btn('go|' + (S.tz.min ? 'gespeeld' : 'oefen'), `<span class="big">${S.tz.min ? 'Rond je trekzaksessie af' : 'Je bent aan het oefenen'}</span>${S.tz.min ? '' : clock(S.tz.start)}`, 'card row') : ''}
     ${now ? btn('go|sport', sport, 'card') + btn('go|trekzak', tz, 'card') : `<div class="card">${sport}</div><div class="card">${tz}</div>`}
@@ -91,7 +100,8 @@ const V = {
     if (k !== 'Kracht') return other(head, k);
     if (S.active) return `${head}<h2>Je bent nog bezig</h2><p>Er staat een training open van ${dag(S.active.date)}.</p>${btn('cancelTraining', 'Weggooien en opnieuw kiezen', 'link red')}${cta('Ga verder', 'go|training')}`;
     const p = S.prefs, plan = preview(), tired = R.tiredFrom(S.log, today());
-    return `${head}<h2>Hoeveel tijd heb je?</h2>${chips([20, 30, 45, 60].map(m => [m, m + ' min']), v => v === p.min, 'min')}
+    const l = R.lastWorkout(S.log), again = l && R.diff(today(), l.date) === 1;
+    return `${head}<div style="margin-top:14px">${lastBtn()}</div>${again ? '<p class="small">Gisteren trainde je ook. Vandaag weer mag gewoon. Houd het liefst op 20 of 30 minuten en sla over wat nog stijf voelt.</p>' : ''}<h2>Hoeveel tijd heb je?</h2>${chips([20, 30, 45, 60].map(m => [m, m + ' min']), v => v === p.min, 'min')}
     <h2>Waar heb je zin in?</h2>${chips(['Alles', 'Boven', 'Benen'].map(x => [x, x]), v => v === p.focus, 'focus')}
     <details data-d="skip" ${p.skip.length || opened.skip ? 'open' : ''}><summary>Iets overslaan</summary>${chips(R.FOCUS.Alles.map(g => [g, R.GROUPS[g][0]]), v => p.skip.includes(v), 'skip')}<p class="mute small">Blijft overgeslagen tot je het weer uitzet.</p></details>
     <h2>Dit wordt het</h2>${tired ? `<p class="small">Je deed net ${tired.kind.toLowerCase()}, dus je ${tired.area === 'o' ? 'benen krijgen' : 'bovenlichaam krijgt'} minder voorrang.</p>` : ''}
@@ -155,7 +165,7 @@ const V = {
     const l = S.log.find(x => x.id === id); if (!l) return V['']();
     const by = {}; for (const s of l.sets || []) (by[s.ex] ??= []).push(s);
     return `${back('')}<h1>${esc(l.name || l.kind)}</h1><p class="mute">${cap(fmt(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${l.feel ? ', voelde ' + l.feel.toLowerCase() : ''}${l.km ? `, ${nl(l.km)} km` : ''}</p>
-    ${Object.entries(by).map(([k, s]) => ex(k) ? `<div class="line"><span>${esc(ex(k).n)}</span><span class="mute">${setsText(ex(k), s)}</span></div>` : '').join('')}
+    ${l.sets?.length ? `<p class="small">${cap(groupsOf(l))}</p>` : ''}${Object.entries(by).map(([k, s]) => ex(k) ? `<div class="line"><span>${esc(ex(k).n)}</span><span class="mute">${setsText(ex(k), s)}</span></div>` : '').join('')}
     ${(l.songs || []).map(x => `<div class="line"><span>${esc(x.n)}</span><span class="mute">${[x.min && uur(x.min), RATE[x.r]].filter(Boolean).join(', ')}</span></div>`).join('')}
     <h2>Tijd in minuten</h2><div class="two">${stepper('log.' + id + '.min', l.min, 5, 'Minuten')}</div><h2>Notitie</h2><textarea rows="3" aria-label="Notitie" data-i="log.${id}.note">${esc(l.note)}</textarea>${btn('delLog|' + id, 'Verwijderen', 'link red')}`;
   },

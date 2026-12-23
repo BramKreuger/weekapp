@@ -1,3 +1,4 @@
+/* weekapp-8 */
 // Eigen bewegende tekeningen per oefening. a = begin, b = eind; ellebogen en knieën worden berekend.
 // s schouder, h heup, d hand, f voet (enkel); d2/f2 tweede arm of been; E/K vaste elleboog of knie; t teen.
 const st = { s: [80, 30], h: [80, 62], f: [80, 110], d: [82, 64] };

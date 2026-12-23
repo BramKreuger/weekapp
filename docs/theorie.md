@@ -1,6 +1,6 @@
 # Theorie achter de app
 
-Naslag voor keuzes over sport en muziek. Laatst nagekeken: 22 december 2026.
+Naslag voor keuzes over sport en muziek. Laatst nagekeken: 23 december 2026.
 
 **Sterkte van het bewijs**
 - **Sterk:** meerdere onderzoeken samengenomen, met een duidelijke lijn.
@@ -17,6 +17,7 @@ Van de meeste bronnen is alleen de samenvatting gelezen, niet het hele artikel.
 | **Het aantal sets per week telt het meest.** Meer sets geeft meer spiergroei en kracht, maar elke extra set levert minder op. [1] | Sterk | Weekdoel per spiergroep |
 | **Weinig tijd? Begin bij minstens 4 sets per spiergroep per week**, met vooral oefeningen voor meerdere gewrichten: benen duwen, trekken en duwen. [2] | Redelijk | Weekdoelen van 4 tot 6 sets. Armen hebben geen doel, want die werken mee bij duwen en trekken |
 | **Hoe je de sets over de week verdeelt, maakt voor spiergroei weinig uit** bij hetzelfde totaal. [3] Voor kracht lijkt vaker trainen wel wat te helpen. [1] | Sterk voor spiergroei | Vrij kiezen wanneer en hoe lang; de app vult aan wat nog mist |
+| **Dagen achter elkaar trainen kan.** Drie dagen achter elkaar gaf na 7 en 12 weken vergelijkbare kracht als met rustdagen ertussen. [19, 20] | Redelijk: 51 jonge mannen samen | Wat je net trainde krijgt minder voorrang. De tip om het korter te houden en stijve spieren over te slaan is een afspraak |
 | **Zwaarder of meer herhalingen: beide werken.** Verschillen waren klein in een studie van 8 weken. [4] | Redelijk | Eerst meer herhalingen, daarna een stap zwaarder |
 | **Licht en zwaar geven vergelijkbare spiergroei** als je sets tot het uiterste doet. Voor maximale kracht is zwaar beter. [5] | Sterk | Meestal 8 tot 15 herhalingen |
 | **Tot falen gaan hoeft niet.** Het voordeel voor spiergroei is hooguit klein. [6] | Redelijk | Eerste keer: kies een gewicht met 3 herhalingen over |
@@ -68,3 +69,5 @@ Van de meeste bronnen is alleen de samenvatting gelezen, niet het hele artikel.
 16. Rowland (2014), Psychological Bulletin. https://doi.org/10.1037/a0037559
 17. Duke e.a. (2009), Annals of the New York Academy of Sciences. https://doi.org/10.1111/j.1749-6632.2009.04795.x
 18. Bernardi e.a. (2013), Frontiers in Human Neuroscience. https://doi.org/10.3389/fnhum.2013.00451
+19. Yang e.a. (2018), Frontiers in Physiology, 30 deelnemers, 12 weken. https://doi.org/10.3389/fphys.2018.00725
+20. Da Silva Carvalho e.a. (2018), Journal of Sports Medicine and Physical Fitness, 21 deelnemers, 7 weken. https://doi.org/10.23736/S0022-4707.16.06660-3

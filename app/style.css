@@ -1,3 +1,4 @@
+/* weekapp-8 */
 :root{--bg:#f3f5f1;--card:#fff;--ink:#1d2a24;--mute:#5c6b63;--line:#d8dfd8;--green:#1f6b4a;--on:#fff;--soft:#dcebe1;--h0:#e6ebe6;--h1:#b5d9c3;--h2:#74b892;--h3:#3a8b63;--h4:#17573a;--red:#a63d2f;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#141a17;--card:#1e2622;--ink:#e8eeea;--mute:#a3b0a9;--line:#35413b;--green:#5fbf90;--on:#10201a;--soft:#25402f;--h0:#2b3530;--h1:#27553f;--h2:#357e5b;--h3:#4fae7f;--h4:#8be0b4;--red:#e58f80;color-scheme:dark}}
 *{box-sizing:border-box}
